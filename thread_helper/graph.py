@@ -3,8 +3,11 @@
 - Links: each photo to its nearest neighbors by fingerprint (cosine
   similarity, at least `min_similarity`), plus photos taken within 30
   minutes of each other that look at least a bit alike (same outing).
+  Photos taken within 300 m and 3 hours of each other that look a bit
+  alike are linked too (same place).
 - Clusters: communities of linked photos (Louvain). Ones smaller than
-  `min_cluster` float on their own.
+  `min_cluster` float on their own. Named by Immich's AI when it can be
+  reached ("beach · montgomery"), otherwise by place or month.
 - Positions: clusters laid out by how linked they are, photos around their
   cluster. The app runs light physics from there.
 """
@@ -32,6 +35,9 @@ class Settings:
     min_cluster: int = 3
     same_outing: timedelta = timedelta(minutes=30)
     outing_similarity: float = 0.6
+    same_place_meters: float = 300
+    same_place_time: timedelta = timedelta(hours=3)
+    place_similarity: float = 0.55
 
 
 def nearest(vectors: np.ndarray, k: int, chunk: int = 1024) -> tuple[np.ndarray, np.ndarray]:
@@ -55,7 +61,14 @@ def nearest(vectors: np.ndarray, k: int, chunk: int = 1024) -> tuple[np.ndarray,
     return idx, sim
 
 
-def build(lib: Library, settings: Settings | None = None, seed: int = 7) -> dict:
+def meters(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Distance on the map (haversine)."""
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * 6371000 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def build(lib: Library, settings: Settings | None = None, seed: int = 7, namer=None) -> dict:
     st = settings or Settings()
     n = len(lib.ids)
     g = nx.Graph()
@@ -76,6 +89,24 @@ def build(lib: Library, settings: Settings | None = None, seed: int = 7) -> dict
             if s >= st.outing_similarity:
                 w = max(s, g.edges[i - 1, i]["weight"]) if g.has_edge(i - 1, i) else s
                 g.add_edge(i - 1, i, weight=w)
+
+    # Same place: close on the map and in time, a bit alike. Photos are in
+    # time order, so only nearby ones in the list are compared.
+    if lib.coords:
+        for i in range(n):
+            ci = lib.coords[i]
+            if ci is None:
+                continue
+            for j in range(i + 1, n):
+                if lib.taken[j] - lib.taken[i] > st.same_place_time:
+                    break
+                cj = lib.coords[j]
+                if cj is None or meters(ci, cj) > st.same_place_meters:
+                    continue
+                s = float(v[i] @ v[j])
+                if s >= st.place_similarity:
+                    w = max(s, g.edges[i, j]["weight"]) if g.has_edge(i, j) else s
+                    g.add_edge(i, j, weight=w)
 
     groups = nx.community.louvain_communities(g, weight="weight", seed=seed) if g.number_of_edges() else []
     groups = sorted((sorted(c) for c in groups if len(c) >= st.min_cluster), key=lambda c: lib.taken[c[len(c) // 2]])
@@ -129,9 +160,14 @@ def build(lib: Library, settings: Settings | None = None, seed: int = 7) -> dict
     for ci, members in enumerate(groups):
         members = sorted(members, key=lambda m: lib.taken[m])
         place = Counter(p for m in members if (p := lib.places[m])).most_common(1)
+        where = place[0][0] if place else None
+        word = namer.name(lib.vectors[members]) if namer is not None else None
+        name = label(where, lib.taken[members[0]], lib.taken[members[-1]])
+        if word:
+            name = f"{word} · {where.split(',')[0].strip().lower()}" if where else word
         clusters.append({
             "id": f"c{ci}",
-            "label": label(place[0][0] if place else None, lib.taken[members[0]], lib.taken[members[-1]]),
+            "label": name,
             "photos": [lib.ids[m] for m in members],
             "hub": {"x": round(hubs[ci][0], 1), "y": round(hubs[ci][1], 1)},
             "start": lib.taken[members[0]].isoformat(),

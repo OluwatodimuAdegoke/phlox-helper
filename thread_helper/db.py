@@ -15,7 +15,7 @@ from .config import Config
 # building a wrong graph.
 NEEDED = {
     "asset": {"id", "ownerId", "type", "localDateTime", "fileCreatedAt", "deletedAt", "visibility", "updatedAt"},
-    "asset_exif": {"assetId", "city", "country"},
+    "asset_exif": {"assetId", "city", "country", "latitude", "longitude"},
     "smart_search": {"assetId", "embedding"},
 }
 
@@ -32,6 +32,8 @@ class Library:
     taken: list[datetime]
     places: list[str | None]
     vectors: np.ndarray  # (n, d) float32
+    # Where each was taken, or None.
+    coords: list[tuple[float, float] | None] | None = None
 
 
 def connect(cfg: Config) -> psycopg.Connection:
@@ -90,10 +92,11 @@ def library(conn: psycopg.Connection, owner: str) -> Library:
     taken: list[datetime] = []
     places: list[str | None] = []
     vectors: list[np.ndarray] = []
+    coords: list[tuple[float, float] | None] = []
     with conn.cursor() as cur:
         cur.execute(
             f"""SELECT a.id::text, coalesce(a."localDateTime", a."fileCreatedAt"), e.city, e.country,
-                       s.embedding::real[]
+                       e.latitude, e.longitude, s.embedding::real[]
                 FROM asset a
                 JOIN smart_search s ON s."assetId" = a.id
                 LEFT JOIN asset_exif e ON e."assetId" = a.id
@@ -101,10 +104,11 @@ def library(conn: psycopg.Connection, owner: str) -> Library:
                 ORDER BY 2""",
             {"owner": owner},
         )
-        for id_, when, city, country, vec in cur:
+        for id_, when, city, country, lat, lon, vec in cur:
+            coords.append((lat, lon) if lat is not None and lon is not None else None)
             ids.append(id_)
             taken.append(when)
             places.append(", ".join(p for p in (city, country) if p) or None)
             vectors.append(np.asarray(vec, dtype=np.float32))
     v = np.vstack(vectors) if vectors else np.zeros((0, 512), dtype=np.float32)
-    return Library(ids=ids, taken=taken, places=places, vectors=v)
+    return Library(ids=ids, taken=taken, places=places, vectors=v, coords=coords)

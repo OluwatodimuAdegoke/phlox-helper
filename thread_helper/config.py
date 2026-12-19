@@ -40,6 +40,9 @@ class Config:
     db_password: str | None
     # Immich's server, to check logins.
     immich_url: str
+    # Immich's AI service, for naming clusters.
+    ml_url: str
+    clip_model: str
     # Where the helper keeps built graphs.
     data_dir: Path
     port: int
@@ -62,6 +65,8 @@ class Config:
             db_password_file=Path(os.environ.get("HELPER_DB_PASSWORD_FILE", "/secrets/db_password")),
             db_password=os.environ.get("HELPER_DB_PASSWORD") or None,
             immich_url=os.environ.get("IMMICH_URL", "http://immich_server:2283").rstrip("/"),
+            ml_url=os.environ.get("IMMICH_ML_URL", "http://immich_machine_learning:3003").rstrip("/"),
+            clip_model=os.environ.get("CLIP_MODEL", "ViT-B-32__openai"),
             data_dir=Path(os.environ.get("DATA_DIR", "/data")),
             port=_int("PORT", 2290),
             check_every_minutes=max(1, _int("CHECK_EVERY_MINUTES", 5)),

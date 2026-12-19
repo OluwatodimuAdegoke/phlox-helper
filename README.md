@@ -81,13 +81,17 @@ All in `.env` (see [`.env.example`](.env.example)):
 | `DB_HOSTNAME` | `immich_postgres` | Immich's database container |
 | `IMMICH_URL` | `http://immich_server:2283` | Immich's server, to check logins |
 | `HELPER_PORT` | `2290` | Port the Thread app talks to |
+| `IMMICH_ML_URL` | `http://immich_machine_learning:3003` | Immich's AI service, for cluster names |
+| `CLIP_MODEL` | `ViT-B-32__openai` | Immich's smart-search model (Administration › Settings › Machine Learning) |
 | `CHECK_EVERY_MINUTES` | `5` | How often to look for new photos |
 | `AUTO_SETUP` | `true` | `false` for manual setup |
 
 ## How the graph is made
 
 - **Links:** each photo to its nearest look-alikes by fingerprint (cosine similarity 0.75 or more), plus photos taken within 30 minutes of each other that look a bit alike. Each photo keeps its 4 strongest links.
-- **Clusters:** groups of linked photos (Louvain communities), labeled by their most common place, or by month. Groups of fewer than 3 float on their own.
+- **Same place:** photos taken within 300 m and 3 hours of each other that look a bit alike are linked too.
+- **Clusters:** groups of linked photos (Louvain communities). Groups of fewer than 3 float on their own.
+- **Names:** the helper asks Immich's own AI (the machine-learning container) to turn about 130 everyday words ("beach", "dog", "birthday party", …) into fingerprints, once, and names each cluster with the word closest to its photos, plus its most common place: "beach · montgomery". If the AI can't be reached, clusters are named by place or month.
 - **Positions:** clusters spread out by how linked they are, photos around their cluster. The app runs light physics from there.
 
 Changes are picked up within about 5 minutes of Immich fingerprinting new photos: the helper waits until uploads settle, so a big upload is built once.

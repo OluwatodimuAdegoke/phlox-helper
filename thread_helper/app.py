@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import __version__, db, graph
+from . import __version__, db, graph, labels
 from .auth import Immich, NotSignedIn, User
 from .config import Config
 from .store import Store
@@ -23,6 +23,7 @@ class Helper:
         self.cfg = cfg
         self.immich = immich or Immich(cfg.immich_url)
         self.store = store or Store(cfg.data_dir / "graphs")
+        self.namer = labels.Namer(cfg.ml_url, cfg.clip_model, cfg.data_dir)
         self.health: dict = {"database": None, "schema": None, "error": None, "checked": None}
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -58,7 +59,7 @@ class Helper:
                 if not force and st.built and st.built.signature == sig:
                     return
                 lib = db.library(conn, owner)
-            g = graph.build(lib, graph.Settings(neighbors=self.cfg.neighbors, min_similarity=self.cfg.min_similarity, min_cluster=self.cfg.min_cluster))
+            g = graph.build(lib, graph.Settings(neighbors=self.cfg.neighbors, min_similarity=self.cfg.min_similarity, min_cluster=self.cfg.min_cluster), namer=self.namer)
             b = self.store.save(owner, sig, g, time.monotonic() - started)
             st.error = None
             st.seen_signature = sig
