@@ -7,7 +7,7 @@
   alike are linked too (same place).
 - Clusters: communities of linked photos (Louvain). Ones smaller than
   `min_cluster` float on their own. Named by Immich's AI when it can be
-  reached ("beach · montgomery"), otherwise by place or month.
+  reached ("beach · lisbon"), otherwise by place or month.
 - Positions: clusters laid out by how linked they are, photos around their
   cluster. The app runs light physics from there.
 """
