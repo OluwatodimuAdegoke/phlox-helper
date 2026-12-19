@@ -1,6 +1,6 @@
 [project]
 name = "thread-helper"
-version = "0.2.0"
+version = "0.2.1"
 description = "Builds a photo graph for the Thread app from the fingerprints Immich already has."
 readme = "README.md"
 license = "MIT"

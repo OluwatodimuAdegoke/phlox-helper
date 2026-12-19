@@ -84,7 +84,10 @@ def signature(conn: psycopg.Connection, owner: str) -> str:
             JOIN smart_search s ON s."assetId" = a.id WHERE {_WHERE}""",
         {"owner": owner},
     ).fetchone()
-    return f"{n}:{last.isoformat() if last else '-'}"
+    # The helper's version too: a new version builds every graph once.
+    from . import __version__
+
+    return f"{n}:{last.isoformat() if last else '-'}:v{__version__}"
 
 
 def library(conn: psycopg.Connection, owner: str) -> Library:
