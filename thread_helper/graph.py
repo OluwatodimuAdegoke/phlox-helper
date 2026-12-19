@@ -61,6 +61,34 @@ def nearest(vectors: np.ndarray, k: int, chunk: int = 1024) -> tuple[np.ndarray,
     return idx, sim
 
 
+def overlap(a: set, b: set) -> float:
+    """How much two sets of photos are the same group: 1 when equal."""
+    if not a or not b:
+        return 0.0
+    return len(a & b) / max(len(a), len(b))
+
+
+def apply_names(g: dict, names: list[dict]) -> dict:
+    """Puts the names you gave clusters on them. A name follows its
+    photos: it goes to the cluster that has at least half of them (and
+    is at least half them), so it survives rebuilds and new photos."""
+    saved = [(n["name"], set(n["photos"])) for n in names]
+    for c in g["clusters"]:
+        c.pop("named", None)
+        if "autoLabel" in c:
+            c["label"] = c.pop("autoLabel")
+        best, score = None, 0.5
+        for name, photos in saved:
+            o = overlap(set(c["photos"]), photos)
+            if o >= score:
+                best, score = name, o
+        if best:
+            c["autoLabel"] = c["label"]
+            c["label"] = best
+            c["named"] = True
+    return g
+
+
 def meters(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Distance on the map (haversine)."""
     la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))

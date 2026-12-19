@@ -71,3 +71,34 @@ def test_status_needs_a_login_and_shows_details(tmp_path):
     assert c.post("/api/graph/rebuild", headers={"authorization": "Bearer good"}).status_code == 202
     assert c.get("/api/status", headers={"authorization": "Bearer good"}).json()["building"] is True
     assert c.get("/").status_code == 404, "no web page"
+
+
+def test_renamed_clusters_keep_their_names(tmp_path):
+    from thread_helper.graph import apply_names
+
+    cfg = config(tmp_path)
+    h = Helper(cfg, immich=immich(), store=Store(tmp_path / "graphs"))
+    owner = "11111111-1111-4111-8111-111111111111"
+    c = TestClient(create_app(helper=h, background=False))
+    auth = {"authorization": "Bearer good"}
+    g = {"clusters": [{"id": "c0", "label": "beach", "photos": ["a", "b", "c", "d"]}, {"id": "c1", "label": "dog", "photos": ["e", "f", "g"]}], "nodes": [], "links": []}
+    h.store.save(owner, "sig1", g, 0.1)
+    before = c.get("/api/graph", headers=auth).headers["etag"]
+
+    assert c.post("/api/clusters/name", json={"photos": ["a", "b", "c", "d"], "name": "lake trip"}).status_code == 401
+    r = c.post("/api/clusters/name", headers=auth, json={"photos": ["a", "b", "c", "d"], "name": "lake trip"})
+    assert r.status_code == 200
+    r = c.get("/api/graph", headers={**auth, "if-none-match": before})
+    assert r.status_code == 200, "a rename is a new version"
+    labels = {x["id"]: (x["label"], x.get("named")) for x in r.json()["clusters"]}
+    assert labels == {"c0": ("lake trip", True), "c1": ("dog", None)}
+
+    # A rebuild where the cluster gained a photo keeps the name; a different group doesn't get it.
+    rebuilt = {"clusters": [{"id": "c5", "label": "sea", "photos": ["a", "b", "c", "d", "x"]}, {"id": "c6", "label": "dog", "photos": ["e", "f", "g", "a"]}], "nodes": [], "links": []}
+    apply_names(rebuilt, h.store.names(owner))
+    assert [x["label"] for x in rebuilt["clusters"]] == ["lake trip", "dog"]
+
+    # An empty name goes back to the automatic one.
+    c.post("/api/clusters/name", headers=auth, json={"photos": ["a", "b", "c", "d"], "name": ""})
+    assert {x["label"] for x in c.get("/api/graph", headers=auth).json()["clusters"]} == {"beach", "dog"}
+    assert c.post("/api/clusters/name", headers=auth, json={"name": "x"}).status_code == 400

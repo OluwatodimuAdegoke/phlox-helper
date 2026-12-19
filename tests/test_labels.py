@@ -9,7 +9,7 @@ from thread_helper.db import Library
 from thread_helper.graph import Settings, build, meters
 
 
-def fake_ml(dims: int = 256):
+def fake_ml(dims: int = 512):
     """Immich's AI, faked: each word gets its own direction."""
     def handler(req: httpx.Request) -> httpx.Response:
         from urllib.parse import parse_qs
@@ -27,9 +27,9 @@ def fake_ml(dims: int = 256):
 def test_clusters_are_named_by_the_closest_word(tmp_path):
     namer = labels.Namer("http://ml", "test-model", tmp_path, client=fake_ml())
     i = labels.WORDS.index("a dog")
-    v = np.zeros(256)
+    v = np.zeros(512)
     v[i] = 1
-    photos = np.vstack([v + np.random.default_rng(1).normal(scale=0.02, size=256) for _ in range(5)]).astype(np.float32)
+    photos = np.vstack([v + np.random.default_rng(1).normal(scale=0.02, size=512) for _ in range(5)]).astype(np.float32)
     assert namer.name(photos) == "dog"
     # Kept on disk: no second round of questions.
     again = labels.Namer("http://ml", "test-model", tmp_path, client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
@@ -38,7 +38,7 @@ def test_clusters_are_named_by_the_closest_word(tmp_path):
 
 def test_no_names_without_the_ai(tmp_path):
     down = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503)))
-    assert labels.Namer("http://ml", "m", tmp_path, client=down).name(np.ones((3, 256), dtype=np.float32)) is None
+    assert labels.Namer("http://ml", "m", tmp_path, client=down).name(np.ones((3, 512), dtype=np.float32)) is None
 
 
 def test_photos_at_the_same_spot_link():

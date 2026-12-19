@@ -60,6 +60,7 @@ class Helper:
                     return
                 lib = db.library(conn, owner)
             g = graph.build(lib, graph.Settings(neighbors=self.cfg.neighbors, min_similarity=self.cfg.min_similarity, min_cluster=self.cfg.min_cluster), namer=self.namer)
+            graph.apply_names(g, self.store.names(owner))
             b = self.store.save(owner, sig, g, time.monotonic() - started)
             st.error = None
             st.seen_signature = sig
@@ -180,6 +181,28 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
             "lastError": st.error,
             "graph": None if b is None else {"builtAt": b.built_at, "seconds": b.seconds, "photos": b.photos, "clusters": b.clusters, "links": b.links},
         }
+
+    @app.post("/api/clusters/name")
+    async def name_cluster(request: Request):
+        """Renames a cluster, by its photos: {"photos": [ids], "name": "lake
+        trip"}. An empty name goes back to the automatic one."""
+        u = who(request)
+        if isinstance(u, Response):
+            return u
+        try:
+            body = await request.json()
+            photos = [p for p in body["photos"] if isinstance(p, str)]
+            name = body.get("name") or ""
+            assert isinstance(name, str) and photos
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "send photos and a name"}, status_code=400)
+        names = h.store.set_name(u.id, photos, name)
+        st = h.store.state(u.id)
+        g = h.store.graph(u.id)
+        if g is None or st.built is None:
+            return {"version": None}
+        b = h.store.save(u.id, st.built.signature, graph.apply_names(g, names), st.built.seconds)
+        return {"version": b.version}
 
     @app.post("/api/graph/rebuild")
     def rebuild_api(request: Request):

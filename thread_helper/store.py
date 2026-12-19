@@ -53,9 +53,40 @@ class Store:
         with self.lock:
             return self.owners.setdefault(owner, OwnerState())
 
+    # ── names you gave clusters ──
+
+    def _names_file(self, owner: str) -> Path:
+        return self.folder / f"{owner}.names.json"
+
+    def names(self, owner: str) -> list[dict]:
+        """[{"name": "lake trip", "photos": [ids]}], newest last."""
+        try:
+            data = json.loads(self._names_file(owner).read_text())
+            return [n for n in data if isinstance(n, dict) and isinstance(n.get("name"), str) and isinstance(n.get("photos"), list)]
+        except (OSError, ValueError):
+            return []
+
+    def set_name(self, owner: str, photos: list[str], name: str) -> list[dict]:
+        """Names the cluster with these photos; an empty name forgets it.
+        Replaces names given before to (mostly) the same photos."""
+        from .graph import overlap
+
+        keep = [n for n in self.names(owner) if overlap(set(n["photos"]), set(photos)) < 0.5]
+        if name.strip():
+            keep.append({"name": name.strip()[:60], "photos": sorted(set(photos))})
+        tmp = self._names_file(owner).with_suffix(".tmp")
+        tmp.write_text(json.dumps(keep))
+        os.replace(tmp, self._names_file(owner))
+        return keep
+
+    def graph(self, owner: str) -> dict | None:
+        b = self.state(owner).built
+        return None if b is None else json.loads(gzip.decompress(b.body))
+
     def save(self, owner: str, signature: str, graph: dict, seconds: float) -> Built:
-        doc = {"version": "", **graph}
-        version = hashlib.sha256(signature.encode() + owner.encode()).hexdigest()[:16]
+        doc = {k: v for k, v in graph.items() if k != "version"}
+        # From the content, so a rename alone is a new version too.
+        version = hashlib.sha256(owner.encode() + json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
         doc["version"] = version
         body = gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), compresslevel=6)
         b = Built(

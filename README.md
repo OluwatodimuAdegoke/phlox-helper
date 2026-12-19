@@ -91,7 +91,8 @@ All in `.env` (see [`.env.example`](.env.example)):
 - **Links:** each photo to its nearest look-alikes by fingerprint (cosine similarity 0.75 or more), plus photos taken within 30 minutes of each other that look a bit alike. Each photo keeps its 4 strongest links.
 - **Same place:** photos taken within 300 m and 3 hours of each other that look a bit alike are linked too.
 - **Clusters:** groups of linked photos (Louvain communities). Groups of fewer than 3 float on their own.
-- **Names:** the helper asks Immich's own AI (the machine-learning container) to turn about 130 everyday words ("beach", "dog", "birthday party", …) into fingerprints, once, and names each cluster with the word closest to its photos, plus its most common place: "beach · montgomery". If the AI can't be reached, clusters are named by place or month.
+- **Names:** the helper asks Immich's own AI (the machine-learning container) to turn about 300 everyday words ("beach", "dog", "birthday party", …) into fingerprints, once, and names each cluster with the word closest to its photos, plus its most common place: "beach · montgomery". If the AI can't be reached, clusters are named by place or month.
+- **Your own names:** rename a cluster in the app and the helper keeps the name (in `/data`), tied to the cluster's photos: it stays through rebuilds and as photos are added, as long as most of the photos are still together.
 - **Positions:** clusters spread out by how linked they are, photos around their cluster. The app runs light physics from there.
 
 Changes are picked up within about 5 minutes of Immich fingerprinting new photos: the helper waits until uploads settle, so a big upload is built once.
