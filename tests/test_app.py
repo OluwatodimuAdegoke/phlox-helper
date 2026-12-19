@@ -160,3 +160,14 @@ def test_errors_say_little_to_the_app(tmp_path, monkeypatch):
     assert "immich_postgres" not in h.health["error"]
     h.rebuild("11111111-1111-4111-8111-111111111111", force=True)
     assert "immich_postgres" not in h.store.state("11111111-1111-4111-8111-111111111111").error
+
+
+def test_immich_down_doesnt_reveal_its_address(tmp_path):
+    def handler(req):
+        raise httpx.ConnectError("down")
+
+    im = Immich("http://immich_server:2283", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    h = Helper(config(tmp_path), immich=im, store=Store(tmp_path / "graphs"))
+    r = TestClient(create_app(helper=h, background=False)).get("/api/graph", headers={"authorization": "Bearer x"})
+    assert r.status_code == 502
+    assert "immich_server" not in r.text

@@ -162,7 +162,9 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
         except NotSignedInError:
             return JSONResponse({"error": "sign in with your Immich login"}, status_code=401)
         except ConnectionError as e:
-            return JSONResponse({"error": str(e)}, status_code=502)
+            # Immich's address stays in the log: anyone can send a token.
+            log.warning("%s", e)
+            return JSONResponse({"error": "can't reach Immich"}, status_code=502)
 
     # No login needed (the app asks "is it running?"), so it says only ok
     # or not: the details are in /api/status, after signing in.
