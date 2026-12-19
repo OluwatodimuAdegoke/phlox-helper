@@ -92,7 +92,7 @@ All requests need an Immich login: `Authorization: Bearer <session token>` or `x
 
 - `GET /api/graph`: the graph (`clusters`, `nodes`, `links`, `version`). Sends an `ETag`; with `If-None-Match` it answers `304` when nothing changed. `202` while it's first being built.
 - `POST /api/graph/rebuild`: rebuild now.
-- `GET /api/health`: whether it can read Immich's database (no login needed).
+- `GET /api/health`: `{"ok": true}` when it can read Immich's database (no login needed; details are on the status page after signing in).
 
 ## When Immich updates
 

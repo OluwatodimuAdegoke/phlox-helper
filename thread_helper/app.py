@@ -143,9 +143,11 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
         except ConnectionError as e:
             return JSONResponse({"error": str(e)}, status_code=502)
 
+    # No login needed (the app asks "is it running?"), so it says only ok
+    # or not: the details are on the status page, after signing in.
     @app.get("/api/health")
     def health():
-        return {"ok": bool(h.health.get("schema")), "version": __version__, **{k: v for k, v in h.health.items() if k != "checked"}}
+        return {"ok": bool(h.health.get("schema")), "version": __version__}
 
     @app.get("/api/graph")
     def get_graph(request: Request):
@@ -238,7 +240,7 @@ def page(h: Helper, user: User | None, problem: str | None = None) -> str:
     rows = [("helper", f"v{__version__}"), ("immich's database", db_line), ("checks for changes", f"every {h.cfg.check_every_minutes} min")]
     body = ""
     if hl.get("error"):
-        body += f'<p class="bad">{e(hl["error"])}</p>'
+        body += f'<p class="bad">{e(hl["error"]) if user else "something is wrong: sign in to see what."}</p>'
     if user is None:
         body += f"""
         <form method="post" action="/sign-in">

@@ -40,6 +40,9 @@ def test_graph_needs_an_immich_login_and_sends_only_changes(tmp_path):
     c = TestClient(create_app(helper=h, background=False))
 
     assert c.get("/api/graph").status_code == 401
+    h.health.update(database=False, schema=None, error="can't read Immich's database: host immich_postgres user thread_helper")
+    assert c.get("/api/health").json() == {"ok": False, "version": c.get("/api/health").json()["version"]}
+    assert "immich_postgres" not in c.get("/").text
     assert c.get("/api/graph", headers={"authorization": "Bearer bad"}).status_code == 401
 
     # Nothing built yet: asks to build, says so.
