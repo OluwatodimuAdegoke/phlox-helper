@@ -4,9 +4,9 @@ from datetime import datetime, timedelta
 import httpx
 import numpy as np
 
-from thread_helper import labels
-from thread_helper.db import Library
-from thread_helper.graph import Settings, build, meters
+from phlox_helper import labels
+from phlox_helper.db import Library
+from phlox_helper.graph import Settings, build, meters
 
 
 def fake_ml(dims: int = 512):
@@ -76,7 +76,7 @@ def test_a_down_ai_is_asked_once_per_while(tmp_path):
 
 
 def test_nearest_in_small_chunks_matches():
-    from thread_helper.graph import nearest
+    from phlox_helper.graph import nearest
 
     v = np.random.default_rng(5).normal(size=(50, 16)).astype(np.float32)
     a_idx, a_sim = nearest(v, 4, chunk=7)

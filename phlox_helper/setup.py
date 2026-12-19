@@ -1,7 +1,7 @@
 """The SQL that gives the helper its read-only database login, printed for
 setup.sh, which runs it inside Immich's database container.
 
-thread-helper-sql prints it, with the password from HELPER_DB_PASSWORD.
+phlox-helper-sql prints it, with the password from HELPER_DB_PASSWORD.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def script(user: str, password: str, database: str) -> str:
 def main() -> None:
     password = os.environ.get("HELPER_DB_PASSWORD", "")
     if not password:
-        sys.exit("thread-helper-sql: set HELPER_DB_PASSWORD")
+        sys.exit("phlox-helper-sql: set HELPER_DB_PASSWORD")
     cfg = Config.load()
     sys.stdout.write(script(cfg.db_user, password, cfg.db_name))
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Thread helper setup. Run it once, on the machine with Immich, in the
+# Phlox helper setup. Run it once, on the machine with Immich, in the
 # folder with the helper's compose.yaml, before starting the helper:
 #
 #   sudo sh setup.sh
@@ -25,7 +25,7 @@ get() { [ -r "$2" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$
 command -v docker >/dev/null || fail "docker isn't installed here"
 
 if [ "${1:-}" = "--print" ]; then
-  HELPER_DB_PASSWORD=choose-a-long-password docker compose run --rm --no-deps -T -e HELPER_DB_PASSWORD helper thread-helper-sql
+  HELPER_DB_PASSWORD=choose-a-long-password docker compose run --rm --no-deps -T -e HELPER_DB_PASSWORD helper phlox-helper-sql
   exit 0
 fi
 
@@ -60,7 +60,7 @@ fi
 chmod 600 .env
 
 export HELPER_DB_PASSWORD="$PASSWORD" DB_DATABASE_NAME="$DATABASE"
-SQL=$(docker compose run --rm --no-deps -T -e HELPER_DB_PASSWORD -e DB_DATABASE_NAME helper thread-helper-sql) \
+SQL=$(docker compose run --rm --no-deps -T -e HELPER_DB_PASSWORD -e DB_DATABASE_NAME helper phlox-helper-sql) \
   || fail "couldn't get the helper's image (is the network up?)"
 printf '%s\n' "$SQL" | docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 -q -U "$ADMIN" -d "$DATABASE" >/dev/null \
   || fail "Immich's database refused the setup (see above)"

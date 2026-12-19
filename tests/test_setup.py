@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from thread_helper import db
-from thread_helper.setup import TABLES, script
+from phlox_helper import db
+from phlox_helper.setup import TABLES, script
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_only_some_columns_and_no_writing():
-    text = script("thread_helper", "pw", "immich")
+    text = script("phlox_helper", "pw", "immich")
     assert text.startswith("BEGIN;") and text.rstrip().endswith("COMMIT;"), "whole or not at all"
     assert "GRANT SELECT (" in text, "only some columns"
     assert "REVOKE ALL ON" in text, "anything granted before goes"
@@ -26,12 +26,12 @@ def test_only_some_columns_and_no_writing():
 
 
 def test_odd_passwords_are_quoted():
-    assert "PASSWORD 'it''s; DROP ROLE x'" in script("thread_helper", "it's; DROP ROLE x", "immich")
+    assert "PASSWORD 'it''s; DROP ROLE x'" in script("phlox_helper", "it's; DROP ROLE x", "immich")
 
 
 def test_sql_needs_a_password():
     env = {k: v for k, v in os.environ.items() if k != "HELPER_DB_PASSWORD"}
-    r = subprocess.run([sys.executable, "-m", "thread_helper.setup"], env=env, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-m", "phlox_helper.setup"], env=env, capture_output=True, text=True)
     assert r.returncode != 0 and "HELPER_DB_PASSWORD" in r.stderr
 
 
@@ -59,7 +59,7 @@ def test_schema_check_tells_a_missing_grant_from_a_changed_immich():
 
 
 def test_no_password_says_run_setup(monkeypatch):
-    from thread_helper.config import Config
+    from phlox_helper.config import Config
 
     monkeypatch.delenv("HELPER_DB_PASSWORD", raising=False)
     with pytest.raises(db.NotSetUpError, match=r"run setup\.sh"):
@@ -69,7 +69,7 @@ def test_no_password_says_run_setup(monkeypatch):
 @pytest.fixture
 def stack(tmp_path):
     """A helper folder, with a fake docker that records what it's asked."""
-    folder = tmp_path / "thread-helper"
+    folder = tmp_path / "phlox-helper"
     folder.mkdir()
     for f in ("setup.sh", "compose.yaml", ".env.example"):
         (folder / f).write_text((ROOT / f).read_text())

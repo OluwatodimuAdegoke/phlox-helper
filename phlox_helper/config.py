@@ -50,7 +50,7 @@ class Config:
             db_host=os.environ.get("DB_HOSTNAME", "immich_postgres"),
             db_port=_int("DB_PORT", 5432),
             db_name=os.environ.get("DB_DATABASE_NAME", "immich"),
-            db_user=os.environ.get("HELPER_DB_USER", "thread_helper"),
+            db_user=os.environ.get("HELPER_DB_USER", "phlox_helper"),
             db_password=os.environ.get("HELPER_DB_PASSWORD") or None,
             immich_url=os.environ.get("IMMICH_URL", "http://immich_server:2283").rstrip("/"),
             ml_url=os.environ.get("IMMICH_ML_URL", "http://immich_machine_learning:3003").rstrip("/"),

@@ -1,21 +1,21 @@
-# Thread helper: runs next to Immich, in its own stack.
+# Phlox helper: runs next to Immich, in its own stack.
 #
 # Before the first start, run setup.sh in this folder once (sudo sh
 # setup.sh): it gives the helper its read-only database login. Settings
 # go in .env next to this file; the defaults fit Immich's official
 # docker-compose.yml.
 
-name: thread-helper
+name: phlox-helper
 
 services:
   helper:
-    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:0.5}
+    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/phlox-helper:0.6}
     restart: unless-stopped
     environment:
       DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}
       DB_PORT: ${DB_PORT:-5432}
       DB_DATABASE_NAME: ${DB_DATABASE_NAME:-immich}
-      HELPER_DB_USER: ${HELPER_DB_USER:-thread_helper}
+      HELPER_DB_USER: ${HELPER_DB_USER:-phlox_helper}
       # Put in .env by setup.sh (run it once first: see the README).
       HELPER_DB_PASSWORD: ${HELPER_DB_PASSWORD:-}
       IMMICH_URL: ${IMMICH_URL:-http://immich_server:2283}

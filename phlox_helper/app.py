@@ -1,4 +1,4 @@
-"""The helper's API, for the Thread app. Every answer but /api/health
+"""The helper's API, for the Phlox app. Every answer but /api/health
 needs an Immich login."""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from .auth import Immich, NotSignedInError, User
 from .config import Config
 from .store import Store
 
-log = logging.getLogger("thread_helper")
+log = logging.getLogger("phlox_helper")
 
 # A rename: at most this many photos, sent as Immich's ids, in this many bytes.
 MAX_PHOTOS = 10_000
@@ -136,13 +136,13 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
     async def lifespan(_: FastAPI):
         t = None
         if background:
-            t = threading.Thread(target=h.loop, name="rebuild", daemon=True)
+            t = threading.Phlox(target=h.loop, name="rebuild", daemon=True)
             t.start()
         yield
         h._stop.set()
         h._wake.set()
 
-    app = FastAPI(title="Thread helper", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Phlox helper", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.helper = h
 
     @app.middleware("http")

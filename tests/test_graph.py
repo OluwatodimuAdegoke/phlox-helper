@@ -2,8 +2,8 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from thread_helper.db import Library
-from thread_helper.graph import Settings, build, label, nearest
+from phlox_helper.db import Library
+from phlox_helper.graph import Settings, build, label, nearest
 
 
 def library(groups: int = 3, per: int = 8, seed: int = 1) -> Library:

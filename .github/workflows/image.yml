@@ -43,7 +43,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/thread-helper
+          images: ghcr.io/${{ github.repository_owner }}/phlox-helper
           # main: latest. A release tag v0.4.1: 0.4.1 and 0.4 (what
           # compose.yaml uses, so fixes arrive and new versions are a choice).
           tags: |

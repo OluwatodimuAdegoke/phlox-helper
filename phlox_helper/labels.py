@@ -17,7 +17,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-log = logging.getLogger("thread_helper")
+log = logging.getLogger("phlox_helper")
 
 # How long to wait before asking Immich's AI again after it failed.
 RETRY_SECONDS = 600

@@ -5,10 +5,10 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 
-from thread_helper.app import Helper, create_app
-from thread_helper.auth import Immich
-from thread_helper.config import Config
-from thread_helper.store import Store
+from phlox_helper.app import Helper, create_app
+from phlox_helper.auth import Immich
+from phlox_helper.config import Config
+from phlox_helper.store import Store
 
 
 def config(tmp: Path) -> Config:
@@ -40,7 +40,7 @@ def test_graph_needs_an_immich_login_and_sends_only_changes(tmp_path):
     c = TestClient(create_app(helper=h, background=False))
 
     assert c.get("/api/graph").status_code == 401
-    h.health.update(database=False, schema=None, error="can't read Immich's database: host immich_postgres user thread_helper")
+    h.health.update(database=False, schema=None, error="can't read Immich's database: host immich_postgres user phlox_helper")
     assert c.get("/api/health").json() == {"ok": False, "version": c.get("/api/health").json()["version"]}
     assert c.get("/api/graph", headers={"authorization": "Bearer bad"}).status_code == 401
 
@@ -79,7 +79,7 @@ def ids(*letters: str) -> list[str]:
 
 
 def test_renamed_clusters_keep_their_names(tmp_path):
-    from thread_helper.graph import apply_names
+    from phlox_helper.graph import apply_names
 
     cfg = config(tmp_path)
     h = Helper(cfg, immich=immich(), store=Store(tmp_path / "graphs"))
@@ -119,7 +119,7 @@ def test_rename_input_is_checked(tmp_path):
     auth = {"authorization": "Bearer good"}
     for body in ({"name": "x"}, {"photos": [], "name": "x"}, {"photos": ["../../etc"], "name": "x"}, {"photos": ids("a"), "name": 5}):
         assert c.post("/api/clusters/name", headers=auth, json=body).status_code == 400, body
-    from thread_helper.app import MAX_PHOTOS
+    from phlox_helper.app import MAX_PHOTOS
 
     many = [f"{i:08x}-0000-4000-8000-000000000000" for i in range(MAX_PHOTOS + 1)]
     r = c.post("/api/clusters/name", headers=auth, json={"photos": many, "name": "x"})
@@ -137,7 +137,7 @@ def test_bad_tokens_are_remembered_briefly():
     im = Immich("http://immich", client=httpx.Client(transport=httpx.MockTransport(handler)))
     import pytest
 
-    from thread_helper.auth import NotSignedInError
+    from phlox_helper.auth import NotSignedInError
 
     for _ in range(3):
         with pytest.raises(NotSignedInError):
@@ -148,12 +148,12 @@ def test_bad_tokens_are_remembered_briefly():
 
 
 def test_errors_say_little_to_the_app(tmp_path, monkeypatch):
-    from thread_helper import db as dbmod
+    from phlox_helper import db as dbmod
 
     h = Helper(config(tmp_path), immich=immich(), store=Store(tmp_path / "graphs"))
 
     def boom(_cfg):
-        raise RuntimeError("connection to host immich_postgres user thread_helper failed")
+        raise RuntimeError("connection to host immich_postgres user phlox_helper failed")
 
     monkeypatch.setattr(dbmod, "connect", boom)
     h.check_health()
