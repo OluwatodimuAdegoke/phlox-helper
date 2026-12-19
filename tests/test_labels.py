@@ -60,3 +60,26 @@ def test_photos_at_the_same_spot_link():
     pairs = {(l["a"], l["b"]) for l in build(lib, st)["links"]}
     assert ("a", "b") in pairs
     assert not any("c" in p for p in pairs)
+
+
+def test_a_down_ai_is_asked_once_per_while(tmp_path):
+    asked = []
+
+    def handler(req):
+        asked.append(1)
+        return httpx.Response(503)
+
+    namer = labels.Namer("http://ml", "m", tmp_path, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    for _ in range(5):
+        assert namer.name(np.ones((3, 512), dtype=np.float32)) is None
+    assert len(asked) == 1, "not once per cluster"
+
+
+def test_nearest_in_small_chunks_matches():
+    from thread_helper.graph import nearest
+
+    v = np.random.default_rng(5).normal(size=(50, 16)).astype(np.float32)
+    a_idx, a_sim = nearest(v, 4, chunk=7)
+    b_idx, b_sim = nearest(v, 4)
+    assert (a_idx == b_idx).all()
+    assert np.allclose(a_sim, b_sim)

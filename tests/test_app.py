@@ -73,6 +73,11 @@ def test_status_needs_a_login_and_shows_details(tmp_path):
     assert c.get("/").status_code == 404, "no web page"
 
 
+def ids(*letters: str) -> list[str]:
+    """Immich-style ids, one per letter."""
+    return [f"{ord(x):08x}-0000-4000-8000-000000000000" for x in letters]
+
+
 def test_renamed_clusters_keep_their_names(tmp_path):
     from thread_helper.graph import apply_names
 
@@ -81,12 +86,13 @@ def test_renamed_clusters_keep_their_names(tmp_path):
     owner = "11111111-1111-4111-8111-111111111111"
     c = TestClient(create_app(helper=h, background=False))
     auth = {"authorization": "Bearer good"}
-    g = {"clusters": [{"id": "c0", "label": "beach", "photos": ["a", "b", "c", "d"]}, {"id": "c1", "label": "dog", "photos": ["e", "f", "g"]}], "nodes": [], "links": []}
+    a, b, cc, d, e, f, g_, x = ids(*"abcdefgx")
+    g = {"clusters": [{"id": "c0", "label": "beach", "photos": [a, b, cc, d]}, {"id": "c1", "label": "dog", "photos": [e, f, g_]}], "nodes": [], "links": []}
     h.store.save(owner, "sig1", g, 0.1)
     before = c.get("/api/graph", headers=auth).headers["etag"]
 
-    assert c.post("/api/clusters/name", json={"photos": ["a", "b", "c", "d"], "name": "lake trip"}).status_code == 401
-    r = c.post("/api/clusters/name", headers=auth, json={"photos": ["a", "b", "c", "d"], "name": "lake trip"})
+    assert c.post("/api/clusters/name", json={"photos": [a, b, cc, d], "name": "lake trip"}).status_code == 401
+    r = c.post("/api/clusters/name", headers=auth, json={"photos": [a, b, cc, d], "name": "lake trip"})
     assert r.status_code == 200
     r = c.get("/api/graph", headers={**auth, "if-none-match": before})
     assert r.status_code == 200, "a rename is a new version"
@@ -94,11 +100,63 @@ def test_renamed_clusters_keep_their_names(tmp_path):
     assert labels == {"c0": ("lake trip", True), "c1": ("dog", None)}
 
     # A rebuild where the cluster gained a photo keeps the name; a different group doesn't get it.
-    rebuilt = {"clusters": [{"id": "c5", "label": "sea", "photos": ["a", "b", "c", "d", "x"]}, {"id": "c6", "label": "dog", "photos": ["e", "f", "g", "a"]}], "nodes": [], "links": []}
+    rebuilt = {"clusters": [{"id": "c5", "label": "sea", "photos": [a, b, cc, d, x]}, {"id": "c6", "label": "dog", "photos": [e, f, g_, a]}], "nodes": [], "links": []}
     apply_names(rebuilt, h.store.names(owner))
     assert [x["label"] for x in rebuilt["clusters"]] == ["lake trip", "dog"]
 
+    # Names whose photos are all gone are forgotten.
+    assert h.store.prune_names(owner, {e}) == []
+
     # An empty name goes back to the automatic one.
-    c.post("/api/clusters/name", headers=auth, json={"photos": ["a", "b", "c", "d"], "name": ""})
+    c.post("/api/clusters/name", headers=auth, json={"photos": [a, b, cc, d], "name": "lake trip"})
+    c.post("/api/clusters/name", headers=auth, json={"photos": [a, b, cc, d], "name": ""})
     assert {x["label"] for x in c.get("/api/graph", headers=auth).json()["clusters"]} == {"beach", "dog"}
-    assert c.post("/api/clusters/name", headers=auth, json={"name": "x"}).status_code == 400
+
+
+def test_rename_input_is_checked(tmp_path):
+    h = Helper(config(tmp_path), immich=immich(), store=Store(tmp_path / "graphs"))
+    c = TestClient(create_app(helper=h, background=False))
+    auth = {"authorization": "Bearer good"}
+    for body in ({"name": "x"}, {"photos": [], "name": "x"}, {"photos": ["../../etc"], "name": "x"}, {"photos": ids("a"), "name": 5}):
+        assert c.post("/api/clusters/name", headers=auth, json=body).status_code == 400, body
+    from thread_helper.app import MAX_PHOTOS
+
+    many = [f"{i:08x}-0000-4000-8000-000000000000" for i in range(MAX_PHOTOS + 1)]
+    r = c.post("/api/clusters/name", headers=auth, json={"photos": many, "name": "x"})
+    assert r.status_code in (400, 413)
+    assert c.post("/api/clusters/name", headers={**auth, "content-length": "5000000"}, content=b"{}").status_code == 413
+
+
+def test_bad_tokens_are_remembered_briefly():
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req.headers.get("authorization"))
+        return httpx.Response(401)
+
+    im = Immich("http://immich", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    import pytest
+
+    from thread_helper.auth import NotSignedInError
+
+    for _ in range(3):
+        with pytest.raises(NotSignedInError):
+            im.user("bad")
+    assert len(calls) == 1, "Immich is asked once, not on every try"
+    with pytest.raises(NotSignedInError):
+        im.user(None)
+
+
+def test_errors_say_little_to_the_app(tmp_path, monkeypatch):
+    from thread_helper import db as dbmod
+
+    h = Helper(config(tmp_path), immich=immich(), store=Store(tmp_path / "graphs"))
+
+    def boom(_cfg):
+        raise RuntimeError("connection to host immich_postgres user thread_helper failed")
+
+    monkeypatch.setattr(dbmod, "connect", boom)
+    h.check_health()
+    assert "immich_postgres" not in h.health["error"]
+    h.rebuild("11111111-1111-4111-8111-111111111111", force=True)
+    assert "immich_postgres" not in h.store.state("11111111-1111-4111-8111-111111111111").error

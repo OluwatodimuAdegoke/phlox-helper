@@ -1,4 +1,5 @@
-"""The setup step: runs for a few seconds each time the stack starts.
+"""The setup step: runs each time the stack starts, then sleeps until it
+stops (so Dockge shows the stack as running; it does nothing meanwhile).
 
 It alone reads Immich's .env (mounted read-only), to make sure the
 helper's read-only database login exists, gives it a fresh random
@@ -22,8 +23,11 @@ from psycopg import sql
 
 from .config import Config
 
-# What the helper may read: nothing else, and nothing may be written.
-TABLES = ("asset", "asset_exif", "smart_search")
+from .db import NEEDED
+
+# What the helper may read: these columns of these tables, nothing else,
+# and nothing may be written.
+TABLES = tuple(NEEDED)
 
 
 def parse_env(text: str) -> dict[str, str]:
@@ -57,7 +61,15 @@ def statements(user: str, password: str, database: str) -> list[sql.Composed]:
         sql.SQL("ALTER ROLE {u} SET default_transaction_read_only = on").format(u=u),
         sql.SQL("GRANT CONNECT ON DATABASE {d} TO {u}").format(d=sql.Identifier(database), u=u),
         sql.SQL("GRANT USAGE ON SCHEMA public TO {u}").format(u=u),
-        sql.SQL("GRANT SELECT ON {tables} TO {u}").format(tables=sql.SQL(", ").join(sql.Identifier(t) for t in TABLES), u=u),
+        # Whole-table access from older versions goes; only the columns it
+        # reads come back.
+        sql.SQL("REVOKE ALL ON {tables} FROM {u}").format(tables=sql.SQL(", ").join(sql.Identifier(t) for t in TABLES), u=u),
+        *(
+            sql.SQL("GRANT SELECT ({cols}) ON {t} TO {u}").format(
+                cols=sql.SQL(", ").join(sql.Identifier(c) for c in sorted(NEEDED[t])), t=sql.Identifier(t), u=u
+            )
+            for t in TABLES
+        ),
     ]
 
 
@@ -116,6 +128,8 @@ def stay() -> None:
 
 
 def main() -> None:
+    # Left from an earlier run of this container: not ready until this run is.
+    READY.unlink(missing_ok=True)
     code = run(Config.load())
     if code != 0:
         sys.exit(code)

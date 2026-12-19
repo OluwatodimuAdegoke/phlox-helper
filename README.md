@@ -4,7 +4,7 @@ A small companion for [Immich](https://immich.app) that builds a **photo graph**
 
 Immich already gives every photo an AI fingerprint (the CLIP embedding it uses for smart search). Immich's API doesn't hand those out, so the helper reads them from Immich's database, **read-only**, and serves the graph.
 
-- **Never changes Immich.** It reads three tables (`asset`, `asset_exif`, `smart_search`) with its own read-only database login. Immich's own files and containers stay untouched, and Immich updates as usual.
+- **Never changes Immich.** It reads a few columns of three tables (`asset`, `asset_exif`, `smart_search`) with its own read-only database login. Immich's own files and containers stay untouched, and Immich updates as usual.
 - **Only for people with an Immich login on your server.** No web page, no accounts of its own: Every request is checked with Immich, and each person sees only their own photos.
 - **Light.** About 100–150 MB of memory. It checks for new photos every few minutes and rebuilds only when something changed.
 
@@ -34,7 +34,7 @@ The stack has two parts: `setup` does its job in a few seconds each time the sta
 `setup` is the only part that reads Immich's `.env` (mounted read-only), to get Immich's database password for a moment. With it, it:
 
 - creates a database login `thread_helper` if there isn't one,
-- lets it **read** `asset`, `asset_exif` and `smart_search`, nothing else, and makes it read-only,
+- lets it **read** only the columns it uses in `asset`, `asset_exif` and `smart_search` (ids, dates, owner, type, visibility, place and fingerprint), nothing else, and makes it read-only,
 - gives it a new random password and hands that to the helper.
 
 The helper itself never sees Immich's database password.
@@ -52,12 +52,25 @@ CREATE ROLE thread_helper LOGIN PASSWORD 'choose-a-long-password';
 ALTER ROLE thread_helper SET default_transaction_read_only = on;
 GRANT CONNECT ON DATABASE immich TO thread_helper;
 GRANT USAGE ON SCHEMA public TO thread_helper;
-GRANT SELECT ON asset, asset_exif, smart_search TO thread_helper;
+GRANT SELECT (id, "ownerId", type, "localDateTime", "fileCreatedAt", "deletedAt", visibility, "updatedAt") ON asset TO thread_helper;
+GRANT SELECT ("assetId", city, country, latitude, longitude, "updatedAt") ON asset_exif TO thread_helper;
+GRANT SELECT ("assetId", embedding) ON smart_search TO thread_helper;
 ```
 
 (Use your own database user and name if you changed `DB_USERNAME` or `DB_DATABASE_NAME` in Immich's `.env`.)
 
 Then, in the helper's `.env`, set `AUTO_SETUP=false` and `HELPER_DB_PASSWORD=` to the same password, and delete the `.env:/immich.env:ro` line from the `setup` service in `compose.yaml`.
+
+## Updating
+
+`compose.yaml` uses a version tag (`thread-helper:0.4`): updates within it (`0.4.1`, `0.4.2`, …) are fixes, picked up with Dockge's "update" or `docker compose pull && docker compose up -d`. A new version (`0.5`) is your choice: change the tag in `compose.yaml` (or set `HELPER_IMAGE` in `.env`) after reading the [releases](https://github.com/OluwatodimuAdegoke/thread-helper/releases). Every image is built by GitHub Actions from this repository's code.
+
+## Security model
+
+- **Who can use it:** anyone who can reach port 2290 can call `/api/health`, which says only whether it works and its version. Everything else needs a valid Immich login session, checked with your Immich server; each person gets only their own photos' graph (ids, dates, places and cluster names, never the photos themselves).
+- **Plain http:** like a default Immich install, the helper speaks plain http on your network. Keep it off the public internet; reach it from outside through a VPN such as Tailscale, or put both behind https.
+- **The database:** the helper's own login reads only the columns listed above, and can't write anything. Immich's admin password never reaches the helper.
+- **The setup container** has Immich's `.env` (with the database admin password) mounted read-only while it runs, and it keeps running, idle, so the stack shows as running. It has no open ports and does nothing after setup. If you'd rather it never sees that file, use the manual setup.
 
 ## Removing it
 
@@ -99,11 +112,12 @@ Changes are picked up within about 5 minutes of Immich fingerprinting new photos
 
 ## API
 
-All requests need an Immich login: `Authorization: Bearer <session token>` or `x-api-key: <api key>`.
+All requests need an Immich login session: `Authorization: Bearer <session token>`.
 
 - `GET /api/graph`: the graph (`clusters`, `nodes`, `links`, `version`). Sends an `ETag`; with `If-None-Match` it answers `304` when nothing changed. `202` while it's first being built.
 - `POST /api/graph/rebuild`: rebuild now.
-- `GET /api/status`: how the helper and your graph are doing, with any problem in detail.
+- `POST /api/clusters/name`: `{"photos": [ids], "name": "lake trip"}` names a cluster (an empty name goes back to the automatic one). At most 10,000 photos.
+- `GET /api/status`: how the helper and your graph are doing, and whether there's a problem (the details are in the helper's log).
 - `GET /api/health`: `{"ok": true}` when it can read Immich's database (no login needed, so no details).
 
 ## When Immich updates

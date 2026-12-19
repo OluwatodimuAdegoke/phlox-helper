@@ -40,9 +40,15 @@ class Settings:
     place_similarity: float = 0.55
 
 
-def nearest(vectors: np.ndarray, k: int, chunk: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+# Similarities worked out at once: about 200 MB of float32, whatever the
+# library's size, so big libraries don't run the Pi out of memory.
+CHUNK_CELLS = 50_000_000
+
+
+def nearest(vectors: np.ndarray, k: int, chunk: int | None = None) -> tuple[np.ndarray, np.ndarray]:
     """For each row: the k most similar other rows and their similarity."""
     n = len(vectors)
+    chunk = chunk or max(16, min(1024, CHUNK_CELLS // max(n, 1)))
     k = min(k, max(n - 1, 0))
     if k == 0:
         return np.zeros((n, 0), dtype=np.int64), np.zeros((n, 0), dtype=np.float32)
@@ -53,7 +59,9 @@ def nearest(vectors: np.ndarray, k: int, chunk: int = 1024) -> tuple[np.ndarray,
         s = v[start : start + chunk] @ v.T
         rows = np.arange(s.shape[0])
         s[rows, rows + start] = -2  # not itself
-        part = np.argpartition(-s, k - 1, axis=1)[:, :k]
+        np.negative(s, out=s)  # in place: no second copy
+        part = np.argpartition(s, k - 1, axis=1)[:, :k]
+        np.negative(s, out=s)
         vals = np.take_along_axis(s, part, axis=1)
         order = np.argsort(-vals, axis=1)
         idx[start : start + chunk] = np.take_along_axis(part, order, axis=1)
@@ -104,7 +112,7 @@ def build(lib: Library, settings: Settings | None = None, seed: int = 7, namer=N
 
     idx, sim = nearest(lib.vectors, st.neighbors)
     for i in range(n):
-        for j, s in zip(idx[i], sim[i]):
+        for j, s in zip(idx[i], sim[i], strict=True):
             if s >= st.min_similarity:
                 a, b = (i, int(j)) if i < j else (int(j), i)
                 g.add_edge(a, b, weight=float(s))

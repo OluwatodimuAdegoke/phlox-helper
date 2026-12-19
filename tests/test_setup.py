@@ -17,7 +17,9 @@ NOEQUALS
 
 def test_only_read_access_is_granted():
     text = " ".join(s.as_string(None) for s in statements("thread_helper", "pw", "immich"))
-    assert "GRANT SELECT ON" in text
+    assert "GRANT SELECT (" in text, "only some columns"
+    assert "REVOKE ALL ON" in text, "whole-table access from older versions goes"
+    assert '"embedding"' in text and '"originalPath"' not in text
     assert "default_transaction_read_only = on" in text
     for t in TABLES:
         assert f'"{t}"' in text

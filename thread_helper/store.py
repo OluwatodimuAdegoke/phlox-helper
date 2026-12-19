@@ -6,10 +6,26 @@ import gzip
 import hashlib
 import json
 import os
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+# Saved names per person: at most this many (oldest dropped first).
+MAX_NAMES = 500
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Writes a file whole or not at all: a unique temp file, then renamed."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        Path(tmp).replace(path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 @dataclass
@@ -32,6 +48,9 @@ class OwnerState:
     seen_signature: str | None = None
     error: str | None = None
     wanted: threading.Event = field(default_factory=threading.Event)
+    # Held while names are put on the graph and it's saved, so a rename and
+    # a rebuild can't write over each other.
+    lock: threading.RLock = field(default_factory=threading.RLock)
 
 
 class Store:
@@ -74,10 +93,17 @@ class Store:
         keep = [n for n in self.names(owner) if overlap(set(n["photos"]), set(photos)) < 0.5]
         if name.strip():
             keep.append({"name": name.strip()[:60], "photos": sorted(set(photos))})
-        tmp = self._names_file(owner).with_suffix(".tmp")
-        tmp.write_text(json.dumps(keep))
-        os.replace(tmp, self._names_file(owner))
-        return keep
+        return self._save_names(owner, keep[-MAX_NAMES:])
+
+    def prune_names(self, owner: str, existing: set[str]) -> list[dict]:
+        """Forgets names none of whose photos exist any more."""
+        names = self.names(owner)
+        keep = [n for n in names if existing.intersection(n["photos"])]
+        return self._save_names(owner, keep) if len(keep) != len(names) else names
+
+    def _save_names(self, owner: str, names: list[dict]) -> list[dict]:
+        _write(self._names_file(owner), json.dumps(names).encode())
+        return names
 
     def graph(self, owner: str) -> dict | None:
         b = self.state(owner).built
@@ -100,10 +126,8 @@ class Store:
             links=len(graph["links"]),
             body=body,
         )
-        tmp = self.folder / f"{owner}.json.gz.tmp"
-        tmp.write_bytes(body)
-        os.replace(tmp, self.folder / f"{owner}.json.gz")
+        _write(self.folder / f"{owner}.json.gz", body)
         meta = {k: v for k, v in b.__dict__.items() if k != "body"}
-        (self.folder / f"{owner}.meta.json").write_text(json.dumps(meta))
+        _write(self.folder / f"{owner}.meta.json", json.dumps(meta).encode())
         self.state(owner).built = b
         return b

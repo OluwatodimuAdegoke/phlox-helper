@@ -56,7 +56,7 @@ class Config:
     immich_env_file: Path
 
     @staticmethod
-    def load() -> "Config":
+    def load() -> Config:
         return Config(
             db_host=os.environ.get("DB_HOSTNAME", "immich_postgres"),
             db_port=_int("DB_PORT", 5432),

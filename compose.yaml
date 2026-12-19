@@ -8,10 +8,11 @@ name: thread-helper
 services:
   # At each start: makes sure the helper's read-only database login
   # exists and gives it a fresh password, then sleeps (so the stack shows
-  # as running) until the stack stops. Only this step reads Immich's .env.
+  # as running) until the stack stops. Only this step reads Immich's .env;
+  # it has no ports and does nothing after setup.
   # AUTO_SETUP=false skips the login part.
   setup:
-    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:latest}
+    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:0.4}
     command: ["thread-helper-setup"]
     restart: unless-stopped
     healthcheck:
@@ -31,7 +32,7 @@ services:
     networks: [immich]
 
   helper:
-    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:latest}
+    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:0.4}
     restart: unless-stopped
     depends_on:
       setup:

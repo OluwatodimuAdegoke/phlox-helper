@@ -4,19 +4,25 @@ needs an Immich login."""
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Body, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from . import __version__, db, graph, labels
-from .auth import Immich, NotSignedIn, User
+from .auth import Immich, NotSignedInError, User
 from .config import Config
 from .store import Store
 
 log = logging.getLogger("thread_helper")
+
+# A rename: at most this many photos, sent as Immich's ids, in this many bytes.
+MAX_PHOTOS = 10_000
+MAX_BODY = 1_000_000
+UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 class Helper:
     def __init__(self, cfg: Config, immich: Immich | None = None, store: Store | None = None):
@@ -42,8 +48,10 @@ class Helper:
             self.health.update(database=True, schema=True, error=None)
         except db.SchemaChanged as e:
             self.health.update(database=True, schema=False, error=str(e))
-        except Exception as e:  # noqa: BLE001 - shown on the status page
-            self.health.update(database=False, schema=None, error=f"can't read Immich's database: {e}")
+        except Exception as e:  # noqa: BLE001
+            # The details (host, user) go to the log, not to the app.
+            log.warning("can't read Immich's database: %s", e)
+            self.health.update(database=False, schema=None, error="can't read Immich's database. see the helper's log")
         self.health["checked"] = time.time()
 
     def rebuild(self, owner: str, force: bool = False) -> None:
@@ -60,13 +68,14 @@ class Helper:
                     return
                 lib = db.library(conn, owner)
             g = graph.build(lib, graph.Settings(neighbors=self.cfg.neighbors, min_similarity=self.cfg.min_similarity, min_cluster=self.cfg.min_cluster), namer=self.namer)
-            graph.apply_names(g, self.store.names(owner))
-            b = self.store.save(owner, sig, g, time.monotonic() - started)
+            with st.lock:
+                names = self.store.prune_names(owner, set(lib.ids))
+                b = self.store.save(owner, sig, graph.apply_names(g, names), time.monotonic() - started)
             st.error = None
             st.seen_signature = sig
             log.info("graph built: %d photos, %d clusters, %d links in %.1fs", b.photos, b.clusters, b.links, b.seconds)
         except Exception as e:  # noqa: BLE001
-            st.error = str(e)
+            st.error = "the last build failed. see the helper's log"
             log.warning("graph build failed: %s", e)
         finally:
             st.building = False
@@ -85,7 +94,8 @@ class Helper:
             try:
                 with self._conn() as conn:
                     sig = db.signature(conn, owner)
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                log.warning("check failed: %s", e)
                 continue
             if st.built and st.built.signature == sig:
                 st.seen_signature = sig
@@ -113,8 +123,7 @@ class Helper:
     def user_from(self, request: Request) -> User:
         auth = request.headers.get("authorization", "")
         token = auth[7:] if auth.lower().startswith("bearer ") else None
-        api_key = request.headers.get("x-api-key")
-        return self.immich.user(token=token, api_key=api_key)
+        return self.immich.user(token)
 
 
 def create_app(cfg: Config | None = None, helper: Helper | None = None, background: bool = True) -> FastAPI:
@@ -133,16 +142,27 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
     app = FastAPI(title="Thread helper", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.helper = h
 
+    @app.middleware("http")
+    async def limit_size(request: Request, call_next):
+        # Nothing the app sends is big: refuse large bodies before reading them.
+        try:
+            size = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            size = MAX_BODY + 1
+        if size > MAX_BODY or (request.method == "POST" and "chunked" in request.headers.get("transfer-encoding", "")):
+            return JSONResponse({"error": "too big"}, status_code=413)
+        return await call_next(request)
+
     def who(request: Request) -> User | Response:
         try:
             return h.user_from(request)
-        except NotSignedIn:
+        except NotSignedInError:
             return JSONResponse({"error": "sign in with your Immich login"}, status_code=401)
         except ConnectionError as e:
             return JSONResponse({"error": str(e)}, status_code=502)
 
     # No login needed (the app asks "is it running?"), so it says only ok
-    # or not: the details are on the status page, after signing in.
+    # or not: the details are in /api/status, after signing in.
     @app.get("/api/health")
     def health():
         return {"ok": bool(h.health.get("schema")), "version": __version__}
@@ -183,25 +203,27 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
         }
 
     @app.post("/api/clusters/name")
-    async def name_cluster(request: Request):
+    def name_cluster(request: Request, body: dict = Body(...)):
         """Renames a cluster, by its photos: {"photos": [ids], "name": "lake
         trip"}. An empty name goes back to the automatic one."""
         u = who(request)
         if isinstance(u, Response):
             return u
-        try:
-            body = await request.json()
-            photos = [p for p in body["photos"] if isinstance(p, str)]
-            name = body.get("name") or ""
-            assert isinstance(name, str) and photos
-        except Exception:  # noqa: BLE001
-            return JSONResponse({"error": "send photos and a name"}, status_code=400)
-        names = h.store.set_name(u.id, photos, name)
+        photos, name = body.get("photos"), body.get("name") or ""
+        if (
+            not isinstance(photos, list)
+            or not 0 < len(photos) <= MAX_PHOTOS
+            or not all(isinstance(p, str) and UUID.fullmatch(p) for p in photos)
+            or not isinstance(name, str)
+        ):
+            return JSONResponse({"error": "send photos (ids) and a name"}, status_code=400)
         st = h.store.state(u.id)
-        g = h.store.graph(u.id)
-        if g is None or st.built is None:
-            return {"version": None}
-        b = h.store.save(u.id, st.built.signature, graph.apply_names(g, names), st.built.seconds)
+        with st.lock:
+            names = h.store.set_name(u.id, photos, name)
+            g = h.store.graph(u.id)
+            if g is None or st.built is None:
+                return {"version": None}
+            b = h.store.save(u.id, st.built.signature, graph.apply_names(g, names), st.built.seconds)
         return {"version": b.version}
 
     @app.post("/api/graph/rebuild")

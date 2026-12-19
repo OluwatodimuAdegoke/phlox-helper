@@ -8,6 +8,7 @@ from datetime import datetime
 import numpy as np
 import psycopg
 
+from . import __version__
 from .config import Config
 
 # The columns the helper reads. Checked at start: if a future Immich
@@ -15,7 +16,7 @@ from .config import Config
 # building a wrong graph.
 NEEDED = {
     "asset": {"id", "ownerId", "type", "localDateTime", "fileCreatedAt", "deletedAt", "visibility", "updatedAt"},
-    "asset_exif": {"assetId", "city", "country", "latitude", "longitude"},
+    "asset_exif": {"assetId", "city", "country", "latitude", "longitude", "updatedAt"},
     "smart_search": {"assetId", "embedding"},
 }
 
@@ -78,16 +79,18 @@ _WHERE = """
 
 
 def signature(conn: psycopg.Connection, owner: str) -> str:
-    """Changes whenever photos or fingerprints change: cheap to read."""
-    n, last = conn.execute(
-        f"""SELECT count(*), max(a."updatedAt") FROM asset a
-            JOIN smart_search s ON s."assetId" = a.id WHERE {_WHERE}""",
+    """Changes whenever photos, their places or fingerprints change: cheap
+    to read."""
+    # _WHERE is a constant; the owner is a parameter.
+    n, last, place = conn.execute(  # noqa: S608
+        f"""SELECT count(*), max(a."updatedAt"), max(e."updatedAt") FROM asset a
+            JOIN smart_search s ON s."assetId" = a.id
+            LEFT JOIN asset_exif e ON e."assetId" = a.id WHERE {_WHERE}""",
         {"owner": owner},
     ).fetchone()
+    stamp = "|".join(t.isoformat() if t else "-" for t in (last, place))
     # The helper's version too: a new version builds every graph once.
-    from . import __version__
-
-    return f"{n}:{last.isoformat() if last else '-'}:v{__version__}"
+    return f"{n}:{stamp}:v{__version__}"
 
 
 def library(conn: psycopg.Connection, owner: str) -> Library:
@@ -97,7 +100,7 @@ def library(conn: psycopg.Connection, owner: str) -> Library:
     vectors: list[np.ndarray] = []
     coords: list[tuple[float, float] | None] = []
     with conn.cursor() as cur:
-        cur.execute(
+        cur.execute(  # noqa: S608 - _WHERE is a constant
             f"""SELECT a.id::text, coalesce(a."localDateTime", a."fileCreatedAt"), e.city, e.country,
                        e.latitude, e.longitude, s.embedding::real[]
                 FROM asset a

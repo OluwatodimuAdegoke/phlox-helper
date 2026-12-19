@@ -11,12 +11,16 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from pathlib import Path
 
 import httpx
 import numpy as np
 
 log = logging.getLogger("thread_helper")
+
+# How long to wait before asking Immich's AI again after it failed.
+RETRY_SECONDS = 600
 
 WORDS = [
     # Places and scenes
@@ -76,9 +80,12 @@ class Namer:
         self.url = url.rstrip("/")
         self.model = model
         self.cache = cache_dir / f"words-{model}.json"
-        self.client = client or httpx.Client(timeout=60)
+        self.client = client or httpx.Client(timeout=10)
         self._words: list[str] | None = None
         self._vecs: np.ndarray | None = None
+        # After a failure, no new tries until then (so a down or hanging AI
+        # service costs one short wait per build, not one per cluster).
+        self._retry_after = 0.0
 
     def _encode(self, text: str) -> np.ndarray:
         r = self.client.post(
@@ -94,6 +101,8 @@ class Namer:
     def _load(self) -> bool:
         if self._vecs is not None:
             return True
+        if time.monotonic() < self._retry_after:
+            return False
         try:
             cached = json.loads(self.cache.read_text())
             if cached.get("words") == WORDS:
@@ -104,7 +113,8 @@ class Namer:
         try:
             vecs = np.vstack([self._encode(f"a photo of {w}") for w in WORDS])
         except (httpx.HTTPError, KeyError, ValueError) as e:
-            log.info("cluster names: Immich's AI isn't reachable (%s); using places and months", e)
+            log.info("cluster names: Immich's AI isn't reachable (%s); using places and months for now", e)
+            self._retry_after = time.monotonic() + RETRY_SECONDS
             return False
         vecs /= np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-9)
         self._words, self._vecs = WORDS, vecs
