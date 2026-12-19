@@ -188,3 +188,55 @@ def test_starting_runs_the_rebuild_loop_in_the_background(tmp_path):
     with TestClient(create_app(helper=h)) as c:
         assert ran.wait(5), "the rebuild loop didn't start"
         assert c.get("/api/health").status_code == 200
+
+
+def test_cluster_icons_and_removing_follow_the_photos(tmp_path):
+    from phlox_helper.graph import apply_names
+
+    h = Helper(config(tmp_path), immich=immich(), store=Store(tmp_path / "graphs"))
+    owner = "11111111-1111-4111-8111-111111111111"
+    c = TestClient(create_app(helper=h, background=False))
+    auth = {"authorization": "Bearer good"}
+    a, b, cc, d, e, f, g_, x = ids(*"abcdefgx")
+    g = {"clusters": [{"id": "c0", "label": "beach", "word": "beach", "photos": [a, b, cc, d]}, {"id": "c1", "label": "dog", "photos": [e, f, g_]}], "nodes": [], "links": []}
+    h.store.save(owner, "sig1", g, 0.1)
+
+    def clusters():
+        return {x["id"]: x for x in c.get("/api/graph", headers=auth).json()["clusters"]}
+
+    assert c.post("/api/clusters/icon", json={"photos": [a, b], "icon": "ti:sun"}).status_code == 401
+    # A name, then an icon: the icon keeps the name.
+    c.post("/api/clusters/name", headers=auth, json={"photos": [a, b, cc, d], "name": "lake trip"})
+    assert c.post("/api/clusters/icon", headers=auth, json={"photos": [a, b, cc, d], "icon": "ti:sun"}).status_code == 200
+    c0 = clusters()["c0"]
+    assert (c0["label"], c0["icon"], c0["word"]) == ("lake trip", "ti:sun", "beach")
+    assert c.post("/api/clusters/icon", headers=auth, json={"photos": [a, b, cc, d], "icon": f"photo:{a}"}).status_code == 200
+    assert clusters()["c0"]["icon"] == f"photo:{a}"
+
+    # Removed: still sent, marked, so the app can bring it back.
+    assert c.post("/api/clusters/remove", headers=auth, json={"photos": [e, f, g_]}).status_code == 200
+    assert clusters()["c1"]["removed"] is True
+    rebuilt = {"clusters": [{"id": "c5", "label": "sea", "photos": [a, b, cc, d, x]}, {"id": "c6", "label": "dog", "photos": [e, f, g_]}], "nodes": [], "links": []}
+    apply_names(rebuilt, h.store.names(owner))
+    assert [(x["label"], x.get("icon"), x.get("removed")) for x in rebuilt["clusters"]] == [("lake trip", f"photo:{a}", None), ("dog", None, True)]
+    c.post("/api/clusters/remove", headers=auth, json={"photos": [e, f, g_], "removed": False})
+    assert "removed" not in clusters()["c1"]
+
+    # Back to the automatic icon; the name stays.
+    c.post("/api/clusters/icon", headers=auth, json={"photos": [a, b, cc, d], "icon": ""})
+    c0 = clusters()["c0"]
+    assert "icon" not in c0 and c0["label"] == "lake trip"
+    # Nothing left to keep: forgotten.
+    c.post("/api/clusters/name", headers=auth, json={"photos": [a, b, cc, d], "name": ""})
+    assert h.store.names(owner) == []
+
+
+def test_icon_and_remove_input_is_checked(tmp_path):
+    h = Helper(config(tmp_path), immich=immich(), store=Store(tmp_path / "graphs"))
+    c = TestClient(create_app(helper=h, background=False))
+    auth = {"authorization": "Bearer good"}
+    one = ids("a")
+    for icon in ("sun", "ti:", "ti:Sun", "ti:../x", "photo:nope", 5, "ti:" + "a" * 61):
+        assert c.post("/api/clusters/icon", headers=auth, json={"photos": one, "icon": icon}).status_code == 400, icon
+    assert c.post("/api/clusters/icon", headers=auth, json={"photos": [], "icon": "ti:sun"}).status_code == 400
+    assert c.post("/api/clusters/remove", headers=auth, json={"photos": one, "removed": "yes"}).status_code == 400

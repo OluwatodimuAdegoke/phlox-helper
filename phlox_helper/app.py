@@ -23,6 +23,8 @@ log = logging.getLogger("phlox_helper")
 MAX_PHOTOS = 10_000
 MAX_BODY = 1_000_000
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+# A cluster's own icon: a Tabler icon's name, or one of your photos.
+ICON = re.compile(r"ti:[a-z0-9-]{1,60}|photo:" + UUID.pattern)
 
 class Helper:
     def __init__(self, cfg: Config, immich: Immich | None = None, store: Store | None = None):
@@ -207,29 +209,51 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
             "graph": None if b is None else {"builtAt": b.built_at, "seconds": b.seconds, "photos": b.photos, "clusters": b.clusters, "links": b.links},
         }
 
-    @app.post("/api/clusters/name")
-    def name_cluster(request: Request, body: dict = Body(...)):
-        """Renames a cluster, by its photos: {"photos": [ids], "name": "lake
-        trip"}. An empty name goes back to the automatic one."""
+    def change(request: Request, body: dict, **changes: str | bool):
+        """Saves a change to a cluster (by its photos) and puts it on the
+        graph at once."""
         u = who(request)
         if isinstance(u, Response):
             return u
-        photos, name = body.get("photos"), body.get("name") or ""
-        if (
-            not isinstance(photos, list)
-            or not 0 < len(photos) <= MAX_PHOTOS
-            or not all(isinstance(p, str) and UUID.fullmatch(p) for p in photos)
-            or not isinstance(name, str)
-        ):
-            return JSONResponse({"error": "send photos (ids) and a name"}, status_code=400)
+        photos = body.get("photos")
+        if not isinstance(photos, list) or not 0 < len(photos) <= MAX_PHOTOS or not all(isinstance(p, str) and UUID.fullmatch(p) for p in photos):
+            return JSONResponse({"error": "send photos (ids)"}, status_code=400)
         st = h.store.state(u.id)
         with st.lock:
-            names = h.store.set_name(u.id, photos, name)
+            names = h.store.set_mark(u.id, photos, **changes)
             g = h.store.graph(u.id)
             if g is None or st.built is None:
                 return {"version": None}
             b = h.store.save(u.id, st.built.signature, graph.apply_names(g, names), st.built.seconds)
         return {"version": b.version}
+
+    @app.post("/api/clusters/name")
+    def name_cluster(request: Request, body: dict = Body(...)):
+        """Renames a cluster, by its photos: {"photos": [ids], "name": "lake
+        trip"}. An empty name goes back to the automatic one."""
+        name = body.get("name") or ""
+        if not isinstance(name, str):
+            return JSONResponse({"error": "send photos (ids) and a name"}, status_code=400)
+        return change(request, body, name=name)
+
+    @app.post("/api/clusters/icon")
+    def icon_cluster(request: Request, body: dict = Body(...)):
+        """Gives a cluster your own icon: {"photos": [ids], "icon":
+        "ti:beach"} (a Tabler icon's name) or "photo:<id>" (one of your
+        photos). An empty icon goes back to the automatic one."""
+        icon = body.get("icon") or ""
+        if not isinstance(icon, str) or not (icon == "" or ICON.fullmatch(icon)):
+            return JSONResponse({"error": "send photos (ids) and an icon"}, status_code=400)
+        return change(request, body, icon=icon)
+
+    @app.post("/api/clusters/remove")
+    def remove_cluster(request: Request, body: dict = Body(...)):
+        """Removes a cluster (its photos stay, on their own): {"photos":
+        [ids], "removed": true}; false brings it back."""
+        removed = body.get("removed", True)
+        if not isinstance(removed, bool):
+            return JSONResponse({"error": "send photos (ids) and removed"}, status_code=400)
+        return change(request, body, removed=removed)
 
     @app.post("/api/graph/rebuild")
     def rebuild_api(request: Request):

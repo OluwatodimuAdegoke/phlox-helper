@@ -50,7 +50,7 @@ To read the SQL before running anything: `sh setup.sh --print`. If Immich's data
 
 ## Updating
 
-`compose.yaml` uses a version tag (`phlox-helper:0.6`). Updates within it (`0.6.1`, `0.6.2`, …) are fixes: get them with Dockge's "update", or `docker compose pull && docker compose up -d`. A new version (`0.7`) is your choice: read the [releases](https://github.com/OluwatodimuAdegoke/phlox-helper/releases), then change the tag in `compose.yaml` (or set `HELPER_IMAGE` in `.env`). Every image is built by GitHub Actions from this repository's code.
+`compose.yaml` uses a version tag (`phlox-helper:0.7`). Updates within it (`0.7.1`, `0.7.2`, …) are fixes: get them with Dockge's "update", or `docker compose pull && docker compose up -d`. A new version (`0.8`) is your choice: read the [releases](https://github.com/OluwatodimuAdegoke/phlox-helper/releases), then change the tag in `compose.yaml` (or set `HELPER_IMAGE` in `.env`). Every image is built by GitHub Actions from this repository's code.
 
 If a new version reads something new from Immich's database, the app's helper status says "run setup.sh again". Do so (`sudo sh setup.sh`, with the new version's `setup.sh`), then restart the helper.
 
@@ -94,7 +94,7 @@ All in `.env` (see [`.env.example`](.env.example)):
 - **Same place:** photos taken within 300 m and 3 hours of each other that look a bit alike are linked too.
 - **Clusters:** groups of linked photos (Louvain communities). Groups of fewer than 3 float on their own.
 - **Names:** the helper asks Immich's own AI (the machine-learning container) to turn about 300 everyday words ("beach", "dog", "birthday party", …) into fingerprints, once, and names each cluster with the word closest to its photos, plus its most common place: "beach · lisbon". If the AI can't be reached, clusters are named by place or month.
-- **Your own names:** rename a cluster in the app and the helper keeps the name (in `/data`), tied to the cluster's photos: it stays through rebuilds and as photos are added, as long as most of the photos are still together.
+- **Your own changes:** rename a cluster in the app, give it another icon, or remove it, and the helper keeps that (in `/data`), tied to the cluster's photos: it stays through rebuilds and as photos are added, as long as most of the photos are still together. Each cluster also carries the word it was named with (`word`), which the app uses to pick its icon.
 - **Positions:** clusters spread out by how linked they are, photos around their cluster. The app runs light physics from there.
 
 Changes are picked up within about 5 minutes of Immich fingerprinting new photos: the helper waits until uploads settle, so a big upload is built once.
@@ -106,6 +106,8 @@ All requests need an Immich login session: `Authorization: Bearer <session token
 - `GET /api/graph`: the graph (`clusters`, `nodes`, `links`, `version`). Sends an `ETag`; with `If-None-Match` it answers `304` when nothing changed. `202` while it's first being built.
 - `POST /api/graph/rebuild`: rebuild now.
 - `POST /api/clusters/name`: `{"photos": [ids], "name": "lake trip"}` names a cluster (an empty name goes back to the automatic one). At most 10,000 photos.
+- `POST /api/clusters/icon`: `{"photos": [ids], "icon": "ti:beach"}` gives a cluster your own icon: a [Tabler icon](https://tabler.io/icons)'s name, or `photo:<id>` for one of your photos. An empty icon goes back to the automatic one.
+- `POST /api/clusters/remove`: `{"photos": [ids], "removed": true}` removes a cluster; its photos stay, on their own. `false` brings it back.
 - `GET /api/status`: how the helper and your graph are doing, and whether there's a problem (the details are in the helper's log).
 - `GET /api/health`: `{"ok": true}` when it can read Immich's database (no login needed, so no details).
 

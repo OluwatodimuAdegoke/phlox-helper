@@ -9,7 +9,7 @@ name: phlox-helper
 
 services:
   helper:
-    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/phlox-helper:0.6}
+    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/phlox-helper:0.7}
     restart: unless-stopped
     environment:
       DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}

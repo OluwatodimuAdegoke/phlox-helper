@@ -65,3 +65,13 @@ def test_labels():
     assert label(None, d(2026, 3, 1), d(2026, 3, 9)) == "mar 2026"
     assert label(None, d(2026, 3, 1), d(2026, 5, 9)) == "mar – may 2026"
     assert label(None, d(2025, 12, 1), d(2026, 1, 9)) == "2025 – 2026"
+
+
+def test_named_clusters_carry_their_word():
+    class Namer:
+        def name(self, vectors):
+            return "dog"
+
+    g = build(library(), Settings(min_similarity=0.8), namer=Namer())
+    assert [(c["label"], c["word"]) for c in g["clusters"]] == [("dog · austin", "dog"), ("dog", "dog"), ("dog", "dog")]
+    assert all("word" not in c for c in build(library(), Settings(min_similarity=0.8))["clusters"])

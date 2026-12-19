@@ -77,23 +77,32 @@ def overlap(a: set, b: set) -> float:
 
 
 def apply_names(g: dict, names: list[dict]) -> dict:
-    """Puts the names you gave clusters on them. A name follows its
-    photos: it goes to the cluster that has at least half of them (and
-    is at least half them), so it survives rebuilds and new photos."""
-    saved = [(n["name"], set(n["photos"])) for n in names]
+    """Puts what you changed about clusters on them: your name, icon, or
+    removed. It follows its photos: it goes to the cluster that has at
+    least half of them (and is at least half them), so it survives
+    rebuilds and new photos. A removed cluster stays in the graph, marked
+    "removed", so the app can leave it out and bring it back."""
+    saved = [(n, set(n["photos"])) for n in names]
     for c in g["clusters"]:
-        c.pop("named", None)
+        for k in ("named", "icon", "removed"):
+            c.pop(k, None)
         if "autoLabel" in c:
             c["label"] = c.pop("autoLabel")
         best, score = None, 0.5
-        for name, photos in saved:
+        for n, photos in saved:
             o = overlap(set(c["photos"]), photos)
             if o >= score:
-                best, score = name, o
-        if best:
+                best, score = n, o
+        if best is None:
+            continue
+        if best.get("name"):
             c["autoLabel"] = c["label"]
-            c["label"] = best
+            c["label"] = best["name"]
             c["named"] = True
+        if best.get("icon"):
+            c["icon"] = best["icon"]
+        if best.get("removed"):
+            c["removed"] = True
     return g
 
 
@@ -204,6 +213,8 @@ def build(lib: Library, settings: Settings | None = None, seed: int = 7, namer=N
         clusters.append({
             "id": f"c{ci}",
             "label": name,
+            # The word alone ("beach"), for the app to pick an icon.
+            **({"word": word} if word else {}),
             "photos": [lib.ids[m] for m in members],
             "hub": {"x": round(hubs[ci][0], 1), "y": round(hubs[ci][1], 1)},
             "start": lib.taken[members[0]].isoformat(),

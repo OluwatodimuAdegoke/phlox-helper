@@ -72,28 +72,58 @@ class Store:
         with self.lock:
             return self.owners.setdefault(owner, OwnerState())
 
-    # ── names you gave clusters ──
+    # ── what you changed about clusters: names, icons, removed ──
 
     def _names_file(self, owner: str) -> Path:
         return self.folder / f"{owner}.names.json"
 
     def names(self, owner: str) -> list[dict]:
-        """[{"name": "lake trip", "photos": [ids]}], newest last."""
+        """[{"photos": [ids], "name": "lake trip", "icon": "ti:beach",
+        "removed": true}], newest last; each has photos and at least one
+        of the others."""
         try:
             data = json.loads(self._names_file(owner).read_text())
-            return [n for n in data if isinstance(n, dict) and isinstance(n.get("name"), str) and isinstance(n.get("photos"), list)]
         except (OSError, ValueError):
             return []
+        return [
+            n
+            for n in data
+            if isinstance(n, dict)
+            and isinstance(n.get("photos"), list)
+            and isinstance(n.get("name", ""), str)
+            and isinstance(n.get("icon", ""), str)
+            and isinstance(n.get("removed", False), bool)
+            and (n.get("name") or n.get("icon") or n.get("removed"))
+        ]
 
-    def set_name(self, owner: str, photos: list[str], name: str) -> list[dict]:
-        """Names the cluster with these photos; an empty name forgets it.
-        Replaces names given before to (mostly) the same photos."""
+    def set_mark(self, owner: str, photos: list[str], **changes: str | bool) -> list[dict]:
+        """Changes the cluster with these photos: name, icon or removed. An
+        empty value goes back to the automatic one. Merges what was saved
+        before for (mostly) the same photos, so a new icon keeps the name."""
         from .graph import overlap
 
-        keep = [n for n in self.names(owner) if overlap(set(n["photos"]), set(photos)) < 0.5]
-        if name.strip():
-            keep.append({"name": name.strip()[:60], "photos": sorted(set(photos))})
+        mine = set(photos)
+        entry: dict = {}
+        keep = []
+        for n in self.names(owner):
+            if overlap(set(n["photos"]), mine) >= 0.5:
+                entry.update({k: v for k, v in n.items() if k != "photos"})
+            else:
+                keep.append(n)
+        for k, v in changes.items():
+            if isinstance(v, str):
+                v = v.strip()[:60] if k == "name" else v.strip()
+            if v:
+                entry[k] = v
+            else:
+                entry.pop(k, None)
+        if entry:
+            keep.append({**entry, "photos": sorted(mine)})
         return self._save_names(owner, keep[-MAX_NAMES:])
+
+    def set_name(self, owner: str, photos: list[str], name: str) -> list[dict]:
+        """Names the cluster with these photos; an empty name forgets it."""
+        return self.set_mark(owner, photos, name=name)
 
     def prune_names(self, owner: str, existing: set[str]) -> list[dict]:
         """Forgets names none of whose photos exist any more."""

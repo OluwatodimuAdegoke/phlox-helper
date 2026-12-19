@@ -1,6 +1,6 @@
 [project]
 name = "phlox-helper"
-version = "0.6.1"
+version = "0.7.0"
 description = "Builds a photo graph for the Phlox app from the fingerprints Immich already has."
 readme = "README.md"
 license = "MIT"
