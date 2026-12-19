@@ -1,48 +1,22 @@
 # Thread helper: runs next to Immich, in its own stack.
 #
-# Settings go in .env next to this file (copy .env.example). The defaults
-# fit Immich's official docker-compose.yml.
+# Before the first start, run setup.sh in this folder once (sudo sh
+# setup.sh): it gives the helper its read-only database login. Settings
+# go in .env next to this file; the defaults fit Immich's official
+# docker-compose.yml.
 
 name: thread-helper
 
 services:
-  # At each start: makes sure the helper's read-only database login
-  # exists and gives it a fresh password, then sleeps (so the stack shows
-  # as running) until the stack stops. Only this step reads Immich's .env;
-  # it has no ports and does nothing after setup.
-  # AUTO_SETUP=false skips the login part.
-  setup:
-    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:0.4}
-    command: ["thread-helper-setup"]
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "test", "-f", "/tmp/setup-ready"]
-      interval: 5s
-      timeout: 3s
-      retries: 60
-      start_period: 5s
-    environment:
-      AUTO_SETUP: ${AUTO_SETUP:-true}
-      DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}
-      DB_PORT: ${DB_PORT:-5432}
-      HELPER_DB_USER: ${HELPER_DB_USER:-thread_helper}
-    volumes:
-      - ${IMMICH_DIR:-/opt/stacks/immich}/.env:/immich.env:ro
-      - secrets:/secrets
-    networks: [immich]
-
   helper:
-    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:0.4}
+    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:0.5}
     restart: unless-stopped
-    depends_on:
-      setup:
-        condition: service_healthy
     environment:
       DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}
       DB_PORT: ${DB_PORT:-5432}
       DB_DATABASE_NAME: ${DB_DATABASE_NAME:-immich}
       HELPER_DB_USER: ${HELPER_DB_USER:-thread_helper}
-      # Only for manual setup (AUTO_SETUP=false).
+      # Put in .env by setup.sh (run it once first: see the README).
       HELPER_DB_PASSWORD: ${HELPER_DB_PASSWORD:-}
       IMMICH_URL: ${IMMICH_URL:-http://immich_server:2283}
       IMMICH_ML_URL: ${IMMICH_ML_URL:-http://immich_machine_learning:3003}
@@ -53,12 +27,10 @@ services:
       - "${HELPER_PORT:-2290}:2290"
     volumes:
       - data:/data
-      - secrets:/secrets:ro
     networks: [immich]
 
 volumes:
   data:
-  secrets:
 
 networks:
   immich:

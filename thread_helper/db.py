@@ -25,6 +25,17 @@ class SchemaChanged(RuntimeError):
     pass
 
 
+class NotSetUpError(RuntimeError):
+    """The helper's login is missing, or may not read what it needs."""
+
+    def __init__(self, again: bool = False):
+        super().__init__(
+            "this helper version reads a little more of Immich's database: run setup.sh again in the helper's folder, then restart it"
+            if again
+            else "the helper's database login isn't set up: run setup.sh in the helper's folder (see the README), then restart it"
+        )
+
+
 @dataclass
 class Library:
     """One person's photos with fingerprints."""
@@ -38,30 +49,47 @@ class Library:
 
 
 def connect(cfg: Config) -> psycopg.Connection:
-    conn = psycopg.connect(
-        host=cfg.db_host,
-        port=cfg.db_port,
-        dbname=cfg.db_name,
-        user=cfg.db_user,
-        password=cfg.password(),
-        connect_timeout=15,
-        autocommit=True,
-    )
+    try:
+        conn = psycopg.connect(
+            host=cfg.db_host,
+            port=cfg.db_port,
+            dbname=cfg.db_name,
+            user=cfg.db_user,
+            password=cfg.password(),
+            connect_timeout=15,
+            autocommit=True,
+        )
+    except psycopg.OperationalError as e:
+        text = str(e)
+        if "password authentication failed" in text or ("does not exist" in text and f'"{cfg.db_user}"' in text):
+            raise NotSetUpError from e
+        raise
     # Belt and braces: the login is read-only already.
     conn.execute("SET default_transaction_read_only = on")
     return conn
 
 
 def check_schema(conn: psycopg.Connection) -> None:
+    # The catalog lists every column, readable or not (information_schema
+    # would hide the ones the login may not read).
     rows = conn.execute(
-        "SELECT table_name, column_name FROM information_schema.columns "
-        "WHERE table_schema = current_schema() AND table_name = ANY(%s)",
+        """SELECT c.relname, a.attname, has_column_privilege(c.oid, a.attnum, 'SELECT')
+             FROM pg_attribute a
+             JOIN pg_class c ON c.oid = a.attrelid
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = current_schema() AND c.relname = ANY(%s)
+              AND a.attnum > 0 AND NOT a.attisdropped""",
         (list(NEEDED),),
     ).fetchall()
     have: dict[str, set[str]] = {}
-    for table, column in rows:
+    readable: dict[str, set[str]] = {}
+    for table, column, ok in rows:
         have.setdefault(table, set()).add(column)
+        if ok:
+            readable.setdefault(table, set()).add(column)
     missing = [f"{t}.{c}" for t, cols in NEEDED.items() for c in sorted(cols - have.get(t, set()))]
+    if not missing and any(cols - readable.get(t, set()) for t, cols in NEEDED.items()):
+        raise NotSetUpError(again=True)
     if missing:
         raise SchemaChanged(
             "Immich's database doesn't look the way this helper expects (missing "

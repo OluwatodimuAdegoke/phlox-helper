@@ -1,6 +1,6 @@
 [project]
 name = "thread-helper"
-version = "0.4.0"
+version = "0.5.0"
 description = "Builds a photo graph for the Thread app from the fingerprints Immich already has."
 readme = "README.md"
 license = "MIT"
@@ -19,7 +19,7 @@ test = ["pytest>=8"]
 
 [project.scripts]
 thread-helper = "thread_helper.app:main"
-thread-helper-setup = "thread_helper.setup:main"
+thread-helper-sql = "thread_helper.setup:main"
 
 [build-system]
 requires = ["setuptools>=69"]

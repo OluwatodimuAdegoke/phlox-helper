@@ -48,6 +48,9 @@ class Helper:
             self.health.update(database=True, schema=True, error=None)
         except db.SchemaChanged as e:
             self.health.update(database=True, schema=False, error=str(e))
+        except db.NotSetUpError as e:
+            log.warning("%s", e)
+            self.health.update(database=False, schema=None, error=str(e))
         except Exception as e:  # noqa: BLE001
             # The details (host, user) go to the log, not to the app.
             log.warning("can't read Immich's database: %s", e)

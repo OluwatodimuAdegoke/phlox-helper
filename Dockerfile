@@ -12,9 +12,8 @@ COPY pyproject.toml README.md LICENSE ./
 COPY thread_helper ./thread_helper
 RUN pip install --no-deps . \
  && useradd --system --uid 10001 --home /app helper \
- && mkdir -p /data /secrets \
- && chown helper:helper /data /secrets \
- && chmod 700 /secrets
+ && mkdir -p /data \
+ && chown helper:helper /data
 
 USER helper
 EXPOSE 2290
