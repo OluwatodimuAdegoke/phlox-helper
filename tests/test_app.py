@@ -171,3 +171,20 @@ def test_immich_down_doesnt_reveal_its_address(tmp_path):
     r = TestClient(create_app(helper=h, background=False)).get("/api/graph", headers={"authorization": "Bearer x"})
     assert r.status_code == 502
     assert "immich_server" not in r.text
+
+
+def test_starting_runs_the_rebuild_loop_in_the_background(tmp_path):
+    # Every other test turns the loop off; this one starts the app as the
+    # container does, so a broken start-up is caught here.
+    import threading
+
+    ran = threading.Event()
+
+    class Quick(Helper):
+        def loop(self):
+            ran.set()
+
+    h = Quick(config(tmp_path), immich=immich(), store=Store(tmp_path / "graphs"))
+    with TestClient(create_app(helper=h)) as c:
+        assert ran.wait(5), "the rebuild loop didn't start"
+        assert c.get("/api/health").status_code == 200

@@ -136,7 +136,7 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
     async def lifespan(_: FastAPI):
         t = None
         if background:
-            t = threading.Phlox(target=h.loop, name="rebuild", daemon=True)
+            t = threading.Thread(target=h.loop, name="rebuild", daemon=True)
             t.start()
         yield
         h._stop.set()
