@@ -121,10 +121,6 @@ class Store:
             keep.append({**entry, "photos": sorted(mine)})
         return self._save_names(owner, keep[-MAX_NAMES:])
 
-    def set_name(self, owner: str, photos: list[str], name: str) -> list[dict]:
-        """Names the cluster with these photos; an empty name forgets it."""
-        return self.set_mark(owner, photos, name=name)
-
     def prune_names(self, owner: str, existing: set[str]) -> list[dict]:
         """Forgets names none of whose photos exist any more."""
         names = self.names(owner)

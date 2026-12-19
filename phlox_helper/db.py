@@ -110,7 +110,7 @@ def signature(conn: psycopg.Connection, owner: str) -> str:
     """Changes whenever photos, their places or fingerprints change: cheap
     to read."""
     # _WHERE is a constant; the owner is a parameter.
-    n, last, place = conn.execute(  # noqa: S608
+    n, last, place = conn.execute(
         f"""SELECT count(*), max(a."updatedAt"), max(e."updatedAt") FROM asset a
             JOIN smart_search s ON s."assetId" = a.id
             LEFT JOIN asset_exif e ON e."assetId" = a.id WHERE {_WHERE}""",
@@ -128,7 +128,7 @@ def library(conn: psycopg.Connection, owner: str) -> Library:
     vectors: list[np.ndarray] = []
     coords: list[tuple[float, float] | None] = []
     with conn.cursor() as cur:
-        cur.execute(  # noqa: S608 - _WHERE is a constant
+        cur.execute(
             f"""SELECT a.id::text, coalesce(a."localDateTime", a."fileCreatedAt"), e.city, e.country,
                        e.latitude, e.longitude, s.embedding::real[]
                 FROM asset a
