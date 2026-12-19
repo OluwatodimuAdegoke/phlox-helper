@@ -74,7 +74,7 @@ All in `.env` (see [`.env.example`](.env.example)):
 | `IMMICH_NETWORK` | `immich_default` | Immich's Docker network |
 | `DB_HOSTNAME` | `immich_postgres` | Immich's database container |
 | `IMMICH_URL` | `http://immich_server:2283` | Immich's server, to check logins |
-| `HELPER_PORT` | `2290` | Port for the app and the status page |
+| `HELPER_PORT` | `2290` | Port the Thread app talks to |
 | `CHECK_EVERY_MINUTES` | `5` | How often to look for new photos |
 | `AUTO_SETUP` | `true` | `false` for manual setup |
 
