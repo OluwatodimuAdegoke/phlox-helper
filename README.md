@@ -5,7 +5,7 @@ A small companion for [Immich](https://immich.app) that builds a **photo graph**
 Immich already gives every photo an AI fingerprint (the CLIP embedding it uses for smart search). Immich's API doesn't hand those out, so the helper reads them from Immich's database, **read-only**, and serves the graph.
 
 - **Never changes Immich.** It reads three tables (`asset`, `asset_exif`, `smart_search`) with its own read-only database login. Immich's own files and containers stay untouched, and Immich updates as usual.
-- **Only for people with an Immich login on your server.** Every request is checked with Immich, and each person sees only their own photos.
+- **Only for people with an Immich login on your server.** No web page, no accounts of its own: Every request is checked with Immich, and each person sees only their own photos.
 - **Light.** About 100–150 MB of memory. It checks for new photos every few minutes and rebuilds only when something changed.
 
 ## Setup
@@ -17,9 +17,9 @@ You need Immich running with Docker (the official `docker-compose.yml`).
    - `IMMICH_DIR`: the folder with Immich's `docker-compose.yml` and `.env`.
    - `IMMICH_NETWORK`: Immich's Docker network. `docker network ls` shows it; it's usually `<immich folder name>_default`, e.g. `immich_default`.
 3. Start the stack (`docker compose up -d`, or "start" in Dockge).
-4. Open `http://<your server>:2290` and sign in with your Immich login. You'll see whether the helper can read Immich's database, and your graph builds on its own.
+4. Open the Thread app: it finds the helper at the same address as Immich, on port 2290. Settings → graph helper shows whether it's working, any problem, and a "rebuild graph now" button. Your graph builds the first time the app asks.
 
-In the Thread app, the helper is found at the same address as Immich, on port 2290.
+To check from a computer: `curl http://<your server>:2290/api/health` answers `{"ok":true,…}` when the helper can read Immich's database.
 
 ### What the setup step does
 
@@ -92,11 +92,12 @@ All requests need an Immich login: `Authorization: Bearer <session token>` or `x
 
 - `GET /api/graph`: the graph (`clusters`, `nodes`, `links`, `version`). Sends an `ETag`; with `If-None-Match` it answers `304` when nothing changed. `202` while it's first being built.
 - `POST /api/graph/rebuild`: rebuild now.
-- `GET /api/health`: `{"ok": true}` when it can read Immich's database (no login needed; details are on the status page after signing in).
+- `GET /api/status`: how the helper and your graph are doing, with any problem in detail.
+- `GET /api/health`: `{"ok": true}` when it can read Immich's database (no login needed, so no details).
 
 ## When Immich updates
 
-The helper checks on start that Immich's database still has the columns it reads. If an Immich update changes them, the status page says so and the graph stops updating, rather than showing something wrong. Update the helper, or open an issue with your Immich version.
+The helper checks on start that Immich's database still has the columns it reads. If an Immich update changes them, the app's helper status says so and the graph stops updating, rather than showing something wrong. Update the helper, or open an issue with your Immich version.
 
 Tested with Immich 3.4.
 

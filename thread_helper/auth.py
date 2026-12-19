@@ -57,25 +57,3 @@ class Immich:
             self._seen.clear()
         self._seen[key] = (u, time.monotonic() + self.cache_seconds)
         return u
-
-    def sign_in(self, email: str, password: str) -> str | None:
-        """A login session for the status page, or None if refused."""
-        try:
-            r = self.client.post(
-                f"{self.url}/api/auth/login",
-                json={"email": email, "password": password},
-                headers={"deviceModel": "Thread helper", "deviceType": "Web"},
-            )
-        except httpx.HTTPError as e:
-            raise ConnectionError(f"can't reach Immich at {self.url}") from e
-        if r.status_code in (400, 401):
-            return None
-        r.raise_for_status()
-        return r.json().get("accessToken")
-
-    def sign_out(self, token: str) -> None:
-        try:
-            self.client.post(f"{self.url}/api/auth/logout", headers={"authorization": f"Bearer {token}"})
-        except httpx.HTTPError:
-            pass
-        self._seen.clear()

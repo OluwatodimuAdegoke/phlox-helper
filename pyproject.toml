@@ -12,7 +12,6 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "numpy>=1.26",
   "networkx>=3.3",
-  "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]

@@ -1,16 +1,15 @@
-"""The helper's web side: the graph for the Thread app, and a small
-status page signed in with your Immich login."""
+"""The helper's API, for the Thread app. Every answer but /api/health
+needs an Immich login."""
 
 from __future__ import annotations
 
-import html
 import logging
 import threading
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Form, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 from . import __version__, db, graph
 from .auth import Immich, NotSignedIn, User
@@ -18,9 +17,6 @@ from .config import Config
 from .store import Store
 
 log = logging.getLogger("thread_helper")
-
-COOKIE = "thread_helper_session"
-
 
 class Helper:
     def __init__(self, cfg: Config, immich: Immich | None = None, store: Store | None = None):
@@ -116,7 +112,7 @@ class Helper:
         auth = request.headers.get("authorization", "")
         token = auth[7:] if auth.lower().startswith("bearer ") else None
         api_key = request.headers.get("x-api-key")
-        return self.immich.user(token=token or request.cookies.get(COOKIE), api_key=api_key)
+        return self.immich.user(token=token, api_key=api_key)
 
 
 def create_app(cfg: Config | None = None, helper: Helper | None = None, background: bool = True) -> FastAPI:
@@ -165,6 +161,25 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
             return Response(status_code=304, headers={"etag": etag})
         return Response(b.body, media_type="application/json", headers={"content-encoding": "gzip", "etag": etag, "cache-control": "no-cache"})
 
+    @app.get("/api/status")
+    def status(request: Request):
+        """How the helper and your graph are doing, with details."""
+        u = who(request)
+        if isinstance(u, Response):
+            return u
+        st = h.store.state(u.id)
+        b = st.built
+        return {
+            "version": __version__,
+            "database": h.health.get("database"),
+            "schema": h.health.get("schema"),
+            "problem": h.health.get("error"),
+            "checkEveryMinutes": h.cfg.check_every_minutes,
+            "building": st.building or st.wanted.is_set(),
+            "lastError": st.error,
+            "graph": None if b is None else {"builtAt": b.built_at, "seconds": b.seconds, "photos": b.photos, "clusters": b.clusters, "links": b.links},
+        }
+
     @app.post("/api/graph/rebuild")
     def rebuild_api(request: Request):
         u = who(request)
@@ -173,122 +188,7 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
         h.want(u.id)
         return JSONResponse({"status": "building"}, status_code=202)
 
-    # ── status page ──
-
-    @app.get("/", response_class=HTMLResponse)
-    def status(request: Request):
-        token = request.cookies.get(COOKIE)
-        user = None
-        if token:
-            try:
-                user = h.immich.user(token=token)
-            except (NotSignedIn, ConnectionError):
-                user = None
-        return HTMLResponse(page(h, user))
-
-    @app.post("/sign-in")
-    def sign_in(email: str = Form(...), password: str = Form(...)):
-        try:
-            token = h.immich.sign_in(email, password)
-        except ConnectionError as e:
-            return HTMLResponse(page(h, None, problem=str(e)), status_code=502)
-        if not token:
-            return HTMLResponse(page(h, None, problem="wrong email or password"), status_code=401)
-        r = RedirectResponse("/", status_code=303)
-        r.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=7 * 24 * 3600)
-        return r
-
-    @app.post("/sign-out")
-    def sign_out(request: Request):
-        token = request.cookies.get(COOKIE)
-        if token:
-            h.immich.sign_out(token)
-        r = RedirectResponse("/", status_code=303)
-        r.delete_cookie(COOKIE)
-        return r
-
-    @app.post("/rebuild")
-    def rebuild_page(request: Request):
-        token = request.cookies.get(COOKIE)
-        try:
-            u = h.immich.user(token=token)
-        except (NotSignedIn, ConnectionError):
-            return RedirectResponse("/", status_code=303)
-        h.want(u.id)
-        return RedirectResponse("/", status_code=303)
-
     return app
-
-
-def _ago(t: float | None) -> str:
-    if not t:
-        return "never"
-    s = int(time.time() - t)
-    if s < 90:
-        return "just now"
-    if s < 5400:
-        return f"{s // 60} minutes ago"
-    if s < 129600:
-        return f"{s // 3600} hours ago"
-    return f"{s // 86400} days ago"
-
-
-def page(h: Helper, user: User | None, problem: str | None = None) -> str:
-    e = html.escape
-    hl = h.health
-    db_line = "not checked yet" if hl.get("database") is None else ("ok" if hl.get("schema") else ("reachable, but " if hl.get("database") else "") + "problem")
-    rows = [("helper", f"v{__version__}"), ("immich's database", db_line), ("checks for changes", f"every {h.cfg.check_every_minutes} min")]
-    body = ""
-    if hl.get("error"):
-        body += f'<p class="bad">{e(hl["error"]) if user else "something is wrong: sign in to see what."}</p>'
-    if user is None:
-        body += f"""
-        <form method="post" action="/sign-in">
-          <p>sign in with your immich login to see your graph.</p>
-          {f'<p class="bad">{e(problem)}</p>' if problem else ''}
-          <label>email<input name="email" type="email" autocomplete="username" required></label>
-          <label>password<input name="password" type="password" autocomplete="current-password" required></label>
-          <button>sign in</button>
-        </form>"""
-    else:
-        st = h.store.state(user.id)
-        b = st.built
-        rows += [
-            ("signed in as", user.email),
-            ("graph", "building…" if st.building else ("not built yet" if b is None else f"built {_ago(b.built_at)}, in {b.seconds:.1f} s")),
-        ]
-        if b:
-            rows += [("photos", f"{b.photos:,}"), ("clusters", f"{b.clusters:,}"), ("links", f"{b.links:,}")]
-        if st.error:
-            body += f'<p class="bad">last build failed: {e(st.error)}</p>'
-        body += """
-        <form method="post" action="/rebuild"><button>rebuild graph now</button></form>
-        <form method="post" action="/sign-out"><button class="quiet">sign out</button></form>"""
-    table = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
-    refresh = '<meta http-equiv="refresh" content="5">' if user and h.store.state(user.id).building else ""
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">{refresh}
-<title>thread helper</title>
-<style>
-:root{{--bg:#f6f3ee;--ink:#1c1a17;--muted:#8a847b;--line:#e3ddd3;--accent:#ff6a1a}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#121212;--ink:#ece8e1;--muted:#8a847b;--line:#2a2826}}}}
-body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,sans-serif}}
-main{{max-width:520px;margin:0 auto;padding:40px 20px}}
-h1{{font-size:40px;font-weight:500;letter-spacing:-1px;margin:0 0 24px}}
-h1 span{{color:var(--accent)}}
-table{{width:100%;border-collapse:collapse;font:13px ui-monospace,monospace}}
-th,td{{padding:10px 0;border-bottom:1px solid var(--line);text-align:left}}
-th{{color:var(--muted);font-weight:400;width:45%}}
-form{{margin-top:24px}} label{{display:block;margin:12px 0;color:var(--muted);font:12px ui-monospace,monospace}}
-input{{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:15px system-ui}}
-button{{padding:10px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:14px system-ui;cursor:pointer}}
-button.quiet{{background:transparent;color:var(--muted);padding-left:0}}
-.bad{{color:#d4441c}}
-</style></head><body><main>
-<h1>thread helper<span>.</span></h1>
-<table>{table}</table>
-{body}
-</main></body></html>"""
 
 
 def main() -> None:

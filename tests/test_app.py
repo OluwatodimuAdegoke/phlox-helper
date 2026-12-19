@@ -42,7 +42,6 @@ def test_graph_needs_an_immich_login_and_sends_only_changes(tmp_path):
     assert c.get("/api/graph").status_code == 401
     h.health.update(database=False, schema=None, error="can't read Immich's database: host immich_postgres user thread_helper")
     assert c.get("/api/health").json() == {"ok": False, "version": c.get("/api/health").json()["version"]}
-    assert "immich_postgres" not in c.get("/").text
     assert c.get("/api/graph", headers={"authorization": "Bearer bad"}).status_code == 401
 
     # Nothing built yet: asks to build, says so.
@@ -62,13 +61,13 @@ def test_graph_needs_an_immich_login_and_sends_only_changes(tmp_path):
     assert json.loads(gzip.decompress(again.state(owner).built.body))["nodes"][0]["id"] == "a"
 
 
-def test_status_page_signs_in_with_immich(tmp_path):
+def test_status_needs_a_login_and_shows_details(tmp_path):
     h = Helper(config(tmp_path), immich=immich(), store=Store(tmp_path / "graphs"))
     c = TestClient(create_app(helper=h, background=False))
-    assert "sign in" in c.get("/").text
-    assert c.post("/sign-in", data={"email": "me@home", "password": "wrong"}).status_code == 401
-    r = c.post("/sign-in", data={"email": "me@home", "password": "right"}, follow_redirects=False)
-    assert r.status_code == 303
-    page = c.get("/").text
-    assert "me@home" in page and "rebuild graph now" in page
-    assert "good" not in page, "the session never appears on the page"
+    assert c.get("/api/status").status_code == 401
+    h.health.update(database=False, schema=None, error="can't read Immich's database: host immich_postgres")
+    j = c.get("/api/status", headers={"authorization": "Bearer good"}).json()
+    assert j["problem"].startswith("can't read") and j["graph"] is None
+    assert c.post("/api/graph/rebuild", headers={"authorization": "Bearer good"}).status_code == 202
+    assert c.get("/api/status", headers={"authorization": "Bearer good"}).json()["building"] is True
+    assert c.get("/").status_code == 404, "no web page"
