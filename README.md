@@ -10,7 +10,13 @@ Immich already gives every photo an AI fingerprint (the CLIP embedding it uses f
 
 ## Setup
 
-You need Immich running with Docker (the official `docker-compose.yml`).
+You need Immich running with Docker (the official `docker-compose.yml`), and the helper runs **on the same machine as Immich**:
+
+- it joins Immich's Docker network to reach Immich's database, which (rightly) isn't open to the rest of your network,
+- the setup step reads Immich's `.env` from that machine,
+- the Thread app finds the helper at Immich's address.
+
+Running it on another machine isn't supported: it would mean opening Immich's database to your network. The helper is small (about 100–150 MB of memory), so even a Raspberry Pi running Immich has room for it.
 
 1. Make a folder for the helper next to Immich's, for example `/opt/stacks/thread-helper`, and put [`compose.yaml`](compose.yaml) in it. With [Dockge](https://github.com/louislam/dockge) or Portainer: make a new stack and paste it in.
 2. Copy [`.env.example`](.env.example) to `.env` in the same folder. The defaults fit a standard Immich install; check these two:
