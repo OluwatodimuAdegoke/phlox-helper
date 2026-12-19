@@ -1,0 +1,56 @@
+# Thread helper: runs next to Immich, in its own stack.
+#
+# Settings go in .env next to this file (copy .env.example). The defaults
+# fit Immich's official docker-compose.yml.
+
+name: thread-helper
+
+services:
+  # Runs for a few seconds at each start: makes sure the helper's
+  # read-only database login exists and gives it a fresh password. Only
+  # this step reads Immich's .env. AUTO_SETUP=false skips it.
+  setup:
+    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:latest}
+    command: ["thread-helper-setup"]
+    restart: "no"
+    environment:
+      AUTO_SETUP: ${AUTO_SETUP:-true}
+      DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      HELPER_DB_USER: ${HELPER_DB_USER:-thread_helper}
+    volumes:
+      - ${IMMICH_DIR:-/opt/stacks/immich}/.env:/immich.env:ro
+      - secrets:/secrets
+    networks: [immich]
+
+  helper:
+    image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:latest}
+    restart: unless-stopped
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_DATABASE_NAME: ${DB_DATABASE_NAME:-immich}
+      HELPER_DB_USER: ${HELPER_DB_USER:-thread_helper}
+      # Only for manual setup (AUTO_SETUP=false).
+      HELPER_DB_PASSWORD: ${HELPER_DB_PASSWORD:-}
+      IMMICH_URL: ${IMMICH_URL:-http://immich_server:2283}
+      CHECK_EVERY_MINUTES: ${CHECK_EVERY_MINUTES:-5}
+      PORT: "2290"
+    ports:
+      - "${HELPER_PORT:-2290}:2290"
+    volumes:
+      - data:/data
+      - secrets:/secrets:ro
+    networks: [immich]
+
+volumes:
+  data:
+  secrets:
+
+networks:
+  immich:
+    name: ${IMMICH_NETWORK:-immich_default}
+    external: true
