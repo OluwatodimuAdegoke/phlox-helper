@@ -23,7 +23,7 @@ In the Thread app, the helper is found at the same address as Immich, on port 22
 
 ### What the setup step does
 
-The stack has two parts: `setup` runs for a few seconds each time the stack starts, then `helper` keeps running.
+The stack has two parts: `setup` does its job in a few seconds each time the stack starts, then sleeps until the stack stops (doing nothing, so the stack shows as running); `helper` starts once setup is done and does the real work.
 
 `setup` is the only part that reads Immich's `.env` (mounted read-only), to get Immich's database password for a moment. With it, it:
 

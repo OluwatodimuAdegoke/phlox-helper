@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import os
 import secrets
+import signal
 import sys
+import threading
 from pathlib import Path
 
 import psycopg
@@ -99,8 +101,28 @@ def run(cfg: Config) -> int:
     return 0
 
 
+READY = Path("/tmp/setup-ready")
+
+
+def stay() -> None:
+    """Sleeps until the stack stops, so Dockge shows the stack as running.
+    It does nothing meanwhile: no network, no work."""
+    stop = threading.Event()
+    # As the container's first process, SIGTERM is ignored unless handled.
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    print("setup: done; sleeping until the stack stops")
+    stop.wait()
+
+
 def main() -> None:
-    sys.exit(run(Config.load()))
+    code = run(Config.load())
+    if code != 0:
+        sys.exit(code)
+    # The healthcheck: the helper starts once setup has done its job.
+    READY.touch()
+    if os.environ.get("STAY_AFTER_SETUP", "true").strip().lower() not in ("0", "false", "no", "off"):
+        stay()
 
 
 if __name__ == "__main__":

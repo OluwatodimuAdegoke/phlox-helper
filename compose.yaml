@@ -6,13 +6,20 @@
 name: thread-helper
 
 services:
-  # Runs for a few seconds at each start: makes sure the helper's
-  # read-only database login exists and gives it a fresh password. Only
-  # this step reads Immich's .env. AUTO_SETUP=false skips it.
+  # At each start: makes sure the helper's read-only database login
+  # exists and gives it a fresh password, then sleeps (so the stack shows
+  # as running) until the stack stops. Only this step reads Immich's .env.
+  # AUTO_SETUP=false skips the login part.
   setup:
     image: ${HELPER_IMAGE:-ghcr.io/oluwatodimuadegoke/thread-helper:latest}
     command: ["thread-helper-setup"]
-    restart: "no"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/setup-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 5s
     environment:
       AUTO_SETUP: ${AUTO_SETUP:-true}
       DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}
@@ -28,7 +35,7 @@ services:
     restart: unless-stopped
     depends_on:
       setup:
-        condition: service_completed_successfully
+        condition: service_healthy
     environment:
       DB_HOSTNAME: ${DB_HOSTNAME:-immich_postgres}
       DB_PORT: ${DB_PORT:-5432}

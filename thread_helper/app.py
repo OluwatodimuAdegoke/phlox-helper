@@ -295,6 +295,8 @@ def main() -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # Not every login check with Immich: only problems.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     cfg = Config.load()
     uvicorn.run(create_app(cfg), host="0.0.0.0", port=cfg.port, log_level="warning", proxy_headers=False)
 
