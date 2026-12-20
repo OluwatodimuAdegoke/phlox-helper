@@ -44,7 +44,7 @@ It runs a few SQL lines inside Immich's database container (`docker exec`), wher
 - lets it **read** only the columns it uses in `asset`, `asset_exif` and `smart_search` (ids, dates, owner, type, visibility, place and fingerprint), nothing else, and makes it read-only,
 - gives it a random password and puts that in the helper's `.env` (readable by its owner only).
 
-Running it again is safe: it keeps the password and refreshes what the login may read. The helper tells you when that's needed (Settings → graph helper in the app): only after an update that reads something new.
+Running it again is safe: it keeps the helper's own password (not Immich's, which it never reads) and refreshes what the login may read. The helper tells you when that's needed (Settings → graph helper in the app): only after an update that reads something new.
 
 To read the SQL before running anything: `sh setup.sh --print`. If Immich's database doesn't run in Docker, run that SQL yourself with Postgres' admin login, then put the password you chose in `.env` as `HELPER_DB_PASSWORD=`.
 
