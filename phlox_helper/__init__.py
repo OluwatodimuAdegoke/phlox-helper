@@ -1,3 +1,3 @@
 """Phlox helper: builds a photo graph from the fingerprints Immich already has."""
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"
