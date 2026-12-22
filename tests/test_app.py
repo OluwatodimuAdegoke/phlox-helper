@@ -240,3 +240,49 @@ def test_icon_and_remove_input_is_checked(tmp_path):
         assert c.post("/api/clusters/icon", headers=auth, json={"photos": one, "icon": icon}).status_code == 400, icon
     assert c.post("/api/clusters/icon", headers=auth, json={"photos": [], "icon": "ti:sun"}).status_code == 400
     assert c.post("/api/clusters/remove", headers=auth, json={"photos": one, "removed": "yes"}).status_code == 400
+
+
+def test_many_new_tokens_from_one_place_are_slowed():
+    import pytest
+
+    from phlox_helper.auth import NotSignedInError, TooManyError
+
+    im = Immich("http://immich", client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401))), checks_per_minute=3)
+    for i in range(3):
+        with pytest.raises(NotSignedInError):
+            im.user(f"guess-{i}", "10.0.0.9")
+    with pytest.raises(TooManyError):
+        im.user("guess-x", "10.0.0.9")
+    # Somewhere else isn't affected; a remembered answer needs no check.
+    with pytest.raises(NotSignedInError):
+        im.user("guess-y", "10.0.0.10")
+    with pytest.raises(NotSignedInError):
+        im.user("guess-0", "10.0.0.9")
+
+
+def test_remembered_logins_are_dropped_oldest_first(monkeypatch):
+    from phlox_helper import auth
+
+    monkeypatch.setattr(auth, "MAX_SEEN", 3)
+    calls = []
+
+    def handler(req):
+        calls.append(req.headers["authorization"])
+        return httpx.Response(200, json={"id": req.headers["authorization"]})
+
+    im = Immich("http://immich", client=httpx.Client(transport=httpx.MockTransport(handler)), checks_per_minute=100)
+    for t in ["a", "b", "c", "d"]:
+        im.user(t)
+    im.user("d")
+    im.user("b")
+    assert len(calls) == 4, "the newest are still remembered"
+    im.user("a")
+    assert len(calls) == 5, "the oldest was dropped"
+
+
+def test_immich_failing_is_not_a_sign_out(tmp_path):
+    im = Immich("http://immich_server:2283", client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500, text="boom"))))
+    h = Helper(config(tmp_path), immich=im, store=Store(tmp_path / "graphs"))
+    r = TestClient(create_app(helper=h, background=False)).get("/api/graph", headers={"authorization": "Bearer x"})
+    assert r.status_code == 502
+    assert "immich_server" not in r.text

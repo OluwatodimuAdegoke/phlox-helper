@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from . import __version__, db, graph, labels
-from .auth import Immich, NotSignedInError, User
+from .auth import Immich, NotSignedInError, TooManyError, User
 from .config import Config
 from .store import Store
 
@@ -128,7 +128,7 @@ class Helper:
     def user_from(self, request: Request) -> User:
         auth = request.headers.get("authorization", "")
         token = auth[7:] if auth.lower().startswith("bearer ") else None
-        return self.immich.user(token)
+        return self.immich.user(token, request.client.host if request.client else "")
 
 
 def create_app(cfg: Config | None = None, helper: Helper | None = None, background: bool = True) -> FastAPI:
@@ -163,6 +163,8 @@ def create_app(cfg: Config | None = None, helper: Helper | None = None, backgrou
             return h.user_from(request)
         except NotSignedInError:
             return JSONResponse({"error": "sign in with your Immich login"}, status_code=401)
+        except TooManyError:
+            return JSONResponse({"error": "too many tries. wait a minute"}, status_code=429)
         except ConnectionError as e:
             # Immich's address stays in the log: anyone can send a token.
             log.warning("%s", e)
